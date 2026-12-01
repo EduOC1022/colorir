@@ -2,7 +2,7 @@
 
 **Jogar:** https://eduoc1022.github.io/colorir/ (dá para instalar no celular)
 
-Jogo de colorir por números no navegador, sem anúncios e sem dependências.
+Jogo de colorir no navegador, por números ou de forma livre, sem anúncios e sem dependências.
 HTML + CSS + JavaScript puro, sem build. App instalável que funciona offline (PWA),
 com tudo salvo no próprio navegador do usuário.
 
@@ -11,10 +11,15 @@ com tudo salvo no próprio navegador do usuário.
 Cada imagem vira um quebra-cabeça: cada área tem um número; escolha a cor na paleta e
 toque nas áreas com aquele número. Ao acertar, a área revela as cores originais.
 
+Se preferir, toque em **🎨 Livre** (junto das cores) e pinte as mesmas áreas com as cores que
+quiser. Dá para trocar de forma a qualquer momento, até com o desenho pronto. Cada uma tem o
+próprio progresso: pintar ou recomeçar uma não muda a outra.
+
 - 💡 dica: dá zoom numa área que falta da cor escolhida
 - os números aparecem conforme você dá zoom; ao terminar uma cor, passa para a próxima
 - arraste para mover; roda do mouse ou pinça (2 dedos) para zoom; `+`, `-`, `0` no teclado
-- "Abrir imagem…" transforma qualquer imagem do computador em colorir por números
+- "Abrir imagem…": imagem colorida pode ser pintada das duas formas; desenho preto e branco
+  vira só pintura livre
 
 ## De onde vêm os desenhos
 
@@ -46,7 +51,9 @@ público ou com licença que permita publicar e adaptar.
 - Limite de **100 desenhos sem pintar**.
 - **⭐ Favoritos**: até **30** (pintados ou não), cada desenho uma vez só (sem cópias).
   Com 30, para guardar outro é preciso liberar um espaço, podendo baixar o desenho antes.
-- Desenhos já pintados que não estão nos favoritos saem da lista quando você pede mais desenhos.
+- Desenhos já pintados que não estão nos favoritos saem da lista quando você pede mais
+  desenhos. Se uma das formas ainda está em andamento, o desenho fica.
+- A grade mostra a última forma escolhida ou, se ela não foi começada, a outra.
 - Na grade: não começado aparece só com contorno; em andamento, como você deixou; completo, colorido.
 
 ## App instalável e offline (PWA)
@@ -74,7 +81,10 @@ público ou com licença que permita publicar e adaptar.
   vez só e usada pelas duas áreas vizinhas (sem linha dupla nem fresta).
 - `js/numeros.js`: o jogo. Redesenha tudo na resolução da tela a cada zoom (só o que está
   visível), por isso linhas e números ficam sempre nítidos.
-- `js/pintura.js`: pintura livre (para desenhos preto e branco enviados)
+- `js/livre-areas.js`: pintura livre dos desenhos numerados, nas mesmas áreas do jogo. No banco,
+  fica em `pinturaLivre` (`estado`, `pct` e `retrato`), separada do progresso por números.
+  `forma` guarda a última escolha.
+- `js/pintura.js`: pintura livre dos desenhos preto e branco enviados
 
 ### Alta resolução
 Ao abrir uma pintura, o app baixa uma versão de até **3200 px** em segundo plano (o original
@@ -89,7 +99,7 @@ progresso salvo. Para novas versões, use outros nomes de arquivo.
 
 ### Cuidado: versões da divisão (`seg`)
 O progresso salvo depende da divisão em áreas. Por isso cada desenho guarda a versão usada:
-os já começados continuam na antiga, e os não começados passam para a atual (`SEG_ATUAL`) ao
+os já começados (em qualquer uma das formas) continuam na antiga, e os não começados passam para a atual (`SEG_ATUAL`) ao
 serem abertos. **Nunca altere o resultado de uma versão já publicada; crie uma nova.**
 
 ## Rodar localmente

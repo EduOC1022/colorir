@@ -218,8 +218,8 @@ button { font: inherit; color: inherit; }
   .esqueleto .esq-img, .esqueleto .esq-linha, #outros.ocupado::before { animation: none; }
 }
 
-/* Por números: tudo é desenhado na camada do tamanho da tela */
-.modo-numeros #tela { display: none; }
+/* Desenho numerado: tudo é desenhado na camada do tamanho da tela */
+.em-areas #tela { display: none; }
 .selo-hd {
   position: absolute; left: 50%; bottom: 12px; translate: -50% 0; pointer-events: none;
   background: #2b2118cc; color: #fff; font-size: .8rem; padding: 6px 14px; border-radius: 999px; white-space: nowrap;
@@ -266,3 +266,26 @@ button { font: inherit; color: inherit; }
   overflow: hidden; overflow-wrap: anywhere;
 }
 .lista-favoritos span, .aviso { overflow-wrap: anywhere; }
+
+/* Escolha: por números ou livre */
+.formas { display: none; gap: 4px; margin-bottom: 8px; padding: 4px; border-radius: 999px; background: var(--fundo); }
+.em-areas .formas { display: flex; }
+.formas button {
+  flex: 1; min-height: 36px; padding: 4px 6px; border: 0; border-radius: 999px;
+  background: none; cursor: pointer; font-size: .85rem; white-space: nowrap;
+}
+.formas button[aria-pressed="true"] { background: var(--texto); color: #fff; font-weight: 600; }
+.formas button:disabled { opacity: .5; cursor: default; }
+
+/* Celular: cores em duas fileiras que deslizam, para sobrar espaço para o desenho;
+   nos favoritos, os botões ficam embaixo do nome */
+@media (max-width: 899px) {
+  .modo-livre #cores {
+    grid-template: repeat(2, 36px) / none; grid-auto-flow: column; grid-auto-columns: 36px;
+    gap: 8px; overflow-x: auto; padding: 5px; scrollbar-width: thin;
+  }
+}
+@media (max-width: 600px) {
+  .lista-favoritos li { flex-wrap: wrap; }
+  .lista-favoritos span { flex-basis: calc(100% - 62px); }
+}

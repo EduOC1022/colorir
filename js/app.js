@@ -25,6 +25,7 @@ const hexParaInt = (h) => parseInt(h.slice(1), 16);
 
 let acervo;
 let atual = null; // registro do desenho aberto
+let forma = 'numeros'; // como ele está sendo pintado: 'numeros' ou 'livre'
 let pronto = false; // o desenho aberto terminou de carregar (só aí pode salvar)
 let aba = 'pintar';
 let corLivre = '#f97316';
@@ -34,7 +35,11 @@ const canvas = $('tela');
 const sob = $('sobreposicao');
 const livre = new Pintura(canvas);
 const numeros = new Numeros(sob);
+// `modo` é o tipo do desenho: 'numeros' (dividido em áreas, dá para pintar das duas
+// formas) ou 'livre' (preto e branco enviado, só livre).
 const motor = () => (atual?.modo === 'numeros' ? numeros : livre);
+// quem recebe as cores na pintura livre
+const pintorLivre = () => (atual?.modo === 'numeros' ? numeros.livre : livre);
 
 /* ---------------- Imagens dos registros ---------------- */
 
@@ -54,9 +59,31 @@ function esquecerUrl(rec, campo) {
 }
 const fonteDe = (rec) => urlDe(rec, 'imagem');
 
+// Formas já começadas de um desenho; a última escolhida vem primeiro.
+function formasComecadas(rec) {
+  if (rec.modo !== 'numeros') return rec.estado || rec.pct ? ['livre'] : [];
+  const lista = [];
+  if (rec.estado || rec.pct) lista.push('numeros');
+  if (rec.pinturaLivre) lista.push('livre');
+  return rec.forma === 'livre' ? lista.reverse() : lista;
+}
+
+// Forma que aparece na galeria: a última escolhida ou, se ela não foi começada, a outra.
+const formaVista = (rec) => formasComecadas(rec)[0] || (rec.modo === 'numeros' ? 'numeros' : 'livre');
+const vistaLivre = (rec) => rec.modo === 'numeros' && formaVista(rec) === 'livre';
+
+function textoProgresso(rec) {
+  const pct = vistaLivre(rec) ? rec.pinturaLivre.pct : rec.pct;
+  if (pct >= 100) return '✓ pronto';
+  if (vistaLivre(rec)) return 'continuar';
+  if (!pct) return '';
+  return rec.modo === 'numeros' ? `${pct}%` : 'continuar';
+}
+
 // Galeria: por números aparece sem cor até começar; depois como você deixou; colorida quando pronta.
 function miniaturaDe(rec) {
   if (rec.status !== 'pronto') return '';
+  if (vistaLivre(rec)) return rec.pinturaLivre.retrato;
   if (rec.pct >= 100) return rec.modo === 'numeros' && rec.origem !== 'livro' ? urlDe(rec, 'imagem') : rec.retrato || urlDe(rec, 'imagem');
   if (rec.retrato) return rec.retrato;
   if (rec.modo === 'numeros') return urlDe(rec, 'contorno');
@@ -169,10 +196,11 @@ function cartao(rec) {
     autor.textContent = rec.autor;
     a.querySelector('.nome').after(autor);
   }
-  if (rec.pct > 0) {
+  const progresso = textoProgresso(rec);
+  if (progresso) {
     const selo = document.createElement('span');
     selo.className = 'selo';
-    selo.textContent = rec.pct >= 100 ? '✓ pronto' : rec.modo === 'numeros' ? `${rec.pct}%` : 'continuar';
+    selo.textContent = progresso;
     a.append(selo);
   }
   const est = document.createElement('button');
@@ -265,12 +293,21 @@ async function dialogoFavoritosCheios(pendente) {
   $('lista-favoritos').replaceChildren(
     ...favs.map((f) => {
       const li = document.createElement('li');
-      li.innerHTML = '<img alt=""><span></span><button class="botao secundario">⬇ Baixar</button><button class="botao">Remover</button>';
+      li.innerHTML = '<img alt=""><span></span><button class="botao">Remover</button>';
       const src = miniaturaDe(f);
       if (src) li.querySelector('img').src = src;
-      li.querySelector('span').textContent = `${f.titulo}${f.pct >= 100 ? ' ✓' : f.pct ? ` · ${f.pct}%` : ''}`;
-      const [baixar, remover] = li.querySelectorAll('button');
-      baixar.onclick = () => baixarDesenho(f);
+      const progresso = textoProgresso(f);
+      li.querySelector('span').textContent = f.titulo + (progresso && ` · ${progresso}`);
+      const remover = li.querySelector('button');
+      // se pintou das duas formas, dá para baixar as duas
+      const formas = formasComecadas(f);
+      for (const qual of formas.length ? formas : [formaVista(f)]) {
+        const baixar = document.createElement('button');
+        baixar.className = 'botao secundario';
+        baixar.textContent = formas.length < 2 ? '⬇ Baixar' : qual === 'livre' ? '⬇ Livre' : '⬇ Números';
+        baixar.onclick = () => baixarDesenho(f, qual);
+        remover.before(baixar);
+      }
       remover.onclick = async () => {
         await acervo.desfavoritar(f.id);
         await acervo.favoritar(pendente);
@@ -316,14 +353,20 @@ function restaurar(m, rec) {
   );
 }
 
+// Desenho numerado: as duas formas precisam servir, senão ele não abre.
+function restaurarTudo(m, rec) {
+  restaurar(m, rec);
+  if (rec.modo === 'numeros') restaurar(m.livre, { estado: rec.pinturaLivre?.estado });
+}
+
 async function abrir(rec) {
   if (atual && atual.id === rec.id) return;
   salvarAgora();
   atual = rec;
   pronto = false;
   const tela = $('tela-pintura');
-  tela.classList.toggle('modo-numeros', rec.modo === 'numeros');
-  tela.classList.toggle('modo-livre', rec.modo === 'livre');
+  tela.classList.toggle('em-areas', rec.modo === 'numeros');
+  mostrarForma(rec.modo === 'numeros' ? rec.forma || 'numeros' : 'livre');
   $('tela-galeria').hidden = true;
   tela.hidden = false;
   $('fim').hidden = true;
@@ -346,7 +389,7 @@ async function abrir(rec) {
       Object.assign(rec, { seg: SEG_ATUAL, contorno });
       esquecerUrl(rec, 'contorno');
     }
-    restaurar(motor(), rec);
+    restaurarTudo(motor(), rec);
     pronto = true;
   } catch (err) {
     console.error(err);
@@ -357,15 +400,50 @@ async function abrir(rec) {
   } finally {
     if (atual === rec || !atual) $('carregando').hidden = true;
   }
-  if (rec.modo === 'numeros') montarPaletaNumerada();
-  else montarPaletaLivre();
-  ajustarZoom();
-  atualizarBotoes();
-  if (rec.modo === 'numeros') carregarHD(rec);
+  prepararForma();
 }
 
+/* ---------------- Por números ou livre ---------------- */
+
+// Mostra os botões da forma escolhida.
+function mostrarForma(qual) {
+  forma = qual;
+  $('tela-pintura').classList.toggle('modo-numeros', qual === 'numeros');
+  $('tela-pintura').classList.toggle('modo-livre', qual === 'livre');
+  for (const b of $('formas').children) {
+    b.setAttribute('aria-pressed', String(b.dataset.forma === qual));
+    b.disabled = !pronto;
+  }
+}
+
+// Paleta, zoom e imagem da forma escolhida (o desenho já carregou).
+function prepararForma() {
+  mostrarForma(forma);
+  numeros.modoLivre = forma === 'livre';
+  if (forma === 'numeros') montarPaletaNumerada();
+  else montarPaletaLivre();
+  ajustarZoom(); // a paleta muda de tamanho, e a área do desenho também
+  atualizarBotoes();
+  // a pintura livre não usa a imagem original
+  if (forma === 'numeros' && !numeros.hd && buscandoHD !== atual) carregarHD(atual);
+}
+
+function trocarForma(qual) {
+  if (!pronto || atual.modo !== 'numeros' || forma === qual) return;
+  salvarAgora(); // antes de trocar: grava na forma que estava em uso
+  $('fim').hidden = true;
+  atual.forma = forma = qual;
+  acervo.escolherForma(atual.id, qual).catch((err) => console.warn('Não salvei a forma escolhida', err));
+  prepararForma();
+}
+
+for (const b of $('formas').children) b.onclick = () => trocarForma(b.dataset.forma);
+$('fim-livre').onclick = () => trocarForma('livre');
+
 // Busca a imagem em alta resolução sem travar o jogo: dá para pintar enquanto ela chega.
+let buscandoHD = null; // evita baixar duas vezes ao trocar de forma
 async function carregarHD(rec) {
+  buscandoHD = rec;
   const selo = $('carregando-hd');
   // só mostra o aviso se demorar (a que já está guardada abre na hora)
   const timer = setTimeout(() => { if (atual === rec) selo.hidden = false; }, 300);
@@ -376,6 +454,7 @@ async function carregarHD(rec) {
     console.warn('Imagem HD indisponível; usando a normal', err);
   } finally {
     clearTimeout(timer);
+    if (buscandoHD === rec) buscandoHD = null;
     if (atual === rec || !atual) selo.hidden = true;
   }
 }
@@ -390,6 +469,7 @@ $('voltar').onclick = () => {
 let timerSalvar = 0;
 livre.aoMudar = numeros.aoMudar = () => {
   atualizarBotoes();
+  agendarDesenho();
   clearTimeout(timerSalvar);
   timerSalvar = setTimeout(salvarAgora, 400);
 };
@@ -400,17 +480,21 @@ function salvarAgora(pctForcado) {
   const m = motor();
   if (!m.rot) return;
   let estado, pct;
-  if (atual.modo === 'numeros') {
+  if (forma === 'numeros') {
     const p = numeros.progresso;
     pct = Math.floor(p * 100);
     estado = p > 0 ? numeros.exportarEstado() : null;
   } else {
-    estado = livre.temPintura ? livre.exportarEstado() : null;
-    pct = typeof pctForcado === 'number' ? pctForcado : atual.pct || 0;
+    const pintor = pintorLivre();
+    const antes = m === numeros ? atual.pinturaLivre?.pct : atual.pct;
+    estado = pintor.temPintura ? pintor.exportarEstado() : null;
+    pct = typeof pctForcado === 'number' ? pctForcado : antes || 0;
   }
   const retrato = estado ? fazerRetrato() : null;
-  Object.assign(atual, { estado, pct, retrato });
-  acervo.salvarProgresso(atual.id, { estado, pct, retrato }).catch((err) => {
+  let progresso = { estado, pct, retrato };
+  if (m === numeros && forma === 'livre') progresso = { pinturaLivre: estado && progresso };
+  Object.assign(atual, progresso);
+  acervo.salvarProgresso(atual.id, progresso).catch((err) => {
     console.warn('Não foi possível salvar o progresso', err);
     aviso('Não consegui salvar: o armazenamento do navegador está cheio.');
   });
@@ -432,11 +516,11 @@ function fazerRetrato() {
 }
 
 function atualizarBotoes() {
-  if (atual?.modo === 'numeros') {
+  if (forma === 'numeros') {
     $('progresso').firstElementChild.style.width = `${numeros.progresso * 100}%`;
   } else {
-    $('desfazer').disabled = !livre.desfazerPilha.length;
-    $('refazer').disabled = !livre.refazerPilha.length;
+    $('desfazer').disabled = !pintorLivre().desfazerPilha.length;
+    $('refazer').disabled = !pintorLivre().refazerPilha.length;
   }
 }
 
@@ -513,6 +597,11 @@ $('dica').onclick = () => {
 $('fim-fechar').onclick = () => ($('fim').hidden = true);
 $('fim-baixar').onclick = () => $('baixar').click();
 $('terminei').onclick = () => {
+  if (!pronto) return;
+  if (atual.modo === 'numeros' && !numeros.livre.temPintura) {
+    aviso('Pinte alguma área antes de marcar como terminado.');
+    return;
+  }
   salvarAgora(100);
   $('fim').hidden = false;
 };
@@ -560,16 +649,20 @@ $('cor-livre').addEventListener('change', (e) => {
 
 /* ---------------- Ações ---------------- */
 
-$('desfazer').onclick = () => livre.desfazer();
-$('refazer').onclick = () => livre.refazer();
+$('desfazer').onclick = () => pronto && pintorLivre().desfazer();
+$('refazer').onclick = () => pronto && pintorLivre().refazer();
 $('limpar').onclick = () => {
-  if (!confirm('Recomeçar este desenho do zero?')) return;
-  if (atual?.modo === 'numeros') {
+  if (!pronto) return;
+  const pergunta = atual.modo !== 'numeros' ? 'Recomeçar este desenho do zero?'
+    : forma === 'livre' ? 'Recomeçar a pintura livre do zero? A pintura por números não muda.'
+      : 'Recomeçar a pintura por números do zero? A pintura livre não muda.';
+  if (!confirm(pergunta)) return;
+  if (forma === 'numeros') {
     numeros.reiniciar();
     montarPaletaNumerada();
     agendarDesenho();
   } else {
-    livre.limpar();
+    pintorLivre().limpar();
     salvarAgora(0);
   }
 };
@@ -635,14 +728,15 @@ $('baixar').onclick = () => {
 };
 
 // Desenho que não está aberto: monta o estado dele numa tela invisível.
-function baixarDesenho(rec) {
-  if (atual?.id === rec.id) return $('baixar').click();
+function baixarDesenho(rec, qual) {
+  if (atual?.id === rec.id && qual === forma) return $('baixar').click();
   return previa(rec, async () => {
     if (rec.modo === 'numeros') {
       const m = new Numeros(null);
       await m.carregar(rec);
-      restaurar(m, rec);
-      const hd = await acervo.imagemHD(rec.id).catch(() => null);
+      restaurarTudo(m, rec);
+      m.modoLivre = qual === 'livre';
+      const hd = m.modoLivre ? null : await acervo.imagemHD(rec.id).catch(() => null);
       if (hd) await m.usarHD(hd);
       return m.exportar();
     }
@@ -657,8 +751,9 @@ function baixarDesenho(rec) {
 document.addEventListener('keydown', (e) => {
   if ($('tela-pintura').hidden || document.querySelector('dialog[open]')) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-  if (atual?.modo === 'livre' && ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); livre.desfazer(); }
-  else if (atual?.modo === 'livre' && ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); livre.refazer(); }
+  const podeDesfazer = pronto && forma === 'livre' && ctrl;
+  if (podeDesfazer && k === 'z' && !e.shiftKey) { e.preventDefault(); pintorLivre().desfazer(); }
+  else if (podeDesfazer && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); pintorLivre().refazer(); }
   else if (k === '+' || k === '=') zoomNoCentro(1.25);
   else if (k === '-') zoomNoCentro(0.8);
   else if (k === '0') ajustarZoom();
@@ -721,8 +816,9 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------------- Zoom e arrastar ---------------- */
-// Por números: tudo é redesenhado na resolução da tela a cada mudança (nítido em
-// qualquer zoom). Pintura livre: o canvas tem o tamanho da imagem e usa transform CSS.
+// Desenho numerado (nas duas formas): tudo é redesenhado na resolução da tela a cada
+// mudança (nítido em qualquer zoom). Preto e branco enviado: o canvas tem o tamanho da
+// imagem e usa transform CSS.
 
 const visor = $('visor');
 const vista = { s: 1, x: 0, y: 0, min: 0.1, max: 8 };
@@ -833,7 +929,7 @@ function tocar(clientX, clientY) {
   const x = (clientX - r.left - vista.x) / vista.s;
   const y = (clientY - r.top - vista.y) / vista.s;
   if (x < 0 || y < 0 || x >= m.W || y >= m.H) return;
-  if (atual.modo === 'numeros') {
+  if (forma === 'numeros') {
     const res = numeros.tocar(x, y);
     if (res === 'certo') agendarDesenho();
     else if (res === 'errado') {
@@ -843,7 +939,7 @@ function tocar(clientX, clientY) {
       void bt?.offsetWidth;
       bt?.classList.add('tremer');
     }
-  } else livre.pintar(x, y, hexParaInt(corLivre));
+  } else pintorLivre().pintar(x, y, hexParaInt(corLivre));
 }
 
 function soltar(e) {

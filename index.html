@@ -92,12 +92,17 @@
             <p>🎉 Pronto!</p>
             <button id="fim-favoritar" class="botao">⭐ Guardar nos favoritos</button>
             <button id="fim-baixar" class="botao secundario">Baixar imagem</button>
+            <button id="fim-livre" class="botao secundario so-numeros">🎨 Pintar de forma livre</button>
             <button id="fim-fechar" class="botao secundario">Ver de perto</button>
             <small class="suave">Pintados fora dos favoritos saem da lista quando você pede mais desenhos.</small>
           </div>
         </div>
       </div>
       <aside class="paleta">
+        <div id="formas" class="formas" role="group" aria-label="Como pintar este desenho">
+          <button type="button" data-forma="numeros">🔢 Por números</button>
+          <button type="button" data-forma="livre">🎨 Livre</button>
+        </div>
         <div id="cores" class="cores"></div>
         <div class="extra so-livre">
           <label class="cor-livre" title="Escolher outra cor">

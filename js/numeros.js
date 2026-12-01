@@ -9,9 +9,13 @@
 //   2. por cima, as áreas que faltam, em branco (ou quadriculadas, se forem da cor escolhida)
 //   3. as linhas e os números
 // Por isso linhas e números ficam nítidos em qualquer zoom.
+//
+// Com `modoLivre`, mostra a pintura livre (livre-areas.js) no lugar do jogo: sem números,
+// sem a imagem original e com todas as linhas.
 
 import { analisar } from './analise.js';
 import { desenharArte, escreverCredito } from './mandala.js';
+import { LivreAreas } from './livre-areas.js';
 import { linhasDosTrechos, formasDasAreas, caixasDosTrechos, caixasDasAreas } from './contornos.js';
 
 const COR_LINHA = '#3d3d3d';
@@ -26,6 +30,7 @@ export class Numeros {
     this.aoAcertar = () => {};
     this.dica = null;
     this.pedido = 0;
+    this.modoLivre = false;
   }
 
   // Devolve false se outro desenho foi aberto enquanto este carregava.
@@ -51,6 +56,8 @@ export class Numeros {
     for (let r = 1; r <= this.total; r++) this.porCor[this.corDaRegiao[r]].push(r);
     this.faltam = Int32Array.from(this.porCor, (l) => l.length);
     this.selecionada = 0;
+    this.livre = new LivreAreas(this);
+    this.todasAsLinhas = null;
     this._refazerCaminhos();
     return true;
   }
@@ -209,7 +216,7 @@ export class Numeros {
       c.restore();
       return;
     }
-    if (this.feitas.includes(1)) {
+    if (!this.modoLivre && this.feitas.includes(1)) {
       // reduzida, a versão normal basta (e é mais leve); ampliada, usa a HD
       const img = this.hd && escala * W > this.base.width ? this.hd : this.base;
       c.imageSmoothingQuality = 'high';
@@ -220,7 +227,8 @@ export class Numeros {
     const perto = (x1 - x0) * (y1 - y0) < W * H * 0.5;
     const naTela = (cx, i) =>
       cx[i * 4] <= x1 && cx[i * 4 + 2] >= x0 && cx[i * 4 + 1] <= y1 && cx[i * 4 + 3] >= y0;
-    this.brancos.forEach((todas, cor) => {
+    if (this.modoLivre) this.livre.desenhar(c);
+    else this.brancos.forEach((todas, cor) => {
       if (!this.faltam[cor]) return;
       let forma = todas;
       if (perto) {
@@ -238,10 +246,18 @@ export class Numeros {
     c.strokeStyle = COR_LINHA;
     if (perto) {
       this.linhas.forEach((l, t) => {
-        if (naTela(this.caixasLinhas, t) && this._linhaVisivel(t)) c.stroke(l);
+        if (naTela(this.caixasLinhas, t) && (this.modoLivre || this._linhaVisivel(t))) c.stroke(l);
       });
-    } else c.stroke(this.contorno);
+    } else c.stroke(this.modoLivre ? this._todasAsLinhas() : this.contorno);
     c.restore();
+  }
+
+  _todasAsLinhas() {
+    if (!this.todasAsLinhas) {
+      this.todasAsLinhas = new Path2D();
+      for (const l of this.linhas) this.todasAsLinhas.addPath(l);
+    }
+    return this.todasAsLinhas;
   }
 
   // Arte em preto e branco e, por cima, as cores em modo "multiplicar": o branco
@@ -249,11 +265,12 @@ export class Numeros {
   _mandala(c, escala, destacar, visivel) {
     desenharArte(c, this.arte, this.W, visivel);
     c.globalCompositeOperation = 'multiply';
-    this.pintadas.forEach((forma, cor) => {
+    if (this.modoLivre) this.livre.desenhar(c);
+    else this.pintadas.forEach((forma, cor) => {
       c.fillStyle = `rgb(${this.paleta[cor]})`;
       c.fill(forma, 'evenodd');
     });
-    if (destacar && this.faltam[this.selecionada]) {
+    if (destacar && !this.modoLivre && this.faltam[this.selecionada]) {
       c.fillStyle = this._quadriculado(c, escala);
       c.fill(this.brancos[this.selecionada], 'evenodd');
     }
@@ -290,6 +307,7 @@ export class Numeros {
       Math.max(0, -vx / s - 4), Math.max(0, -vy / s - 4),
       Math.min(this.W, (tela.width / dpr - vx) / s + 4), Math.min(this.H, (tela.height / dpr - vy) / s + 4),
     ]);
+    if (this.modoLivre) return false;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     this._numeros(c, vista, tela.width / dpr, tela.height / dpr);
     return this._anelDaDica(c, vista);
@@ -345,7 +363,8 @@ export class Numeros {
 
   // Imagem para baixar, na melhor resolução disponível.
   exportar() {
-    const lado = this.arte ? LADO_HD : this.hd ? Math.max(this.hd.width, this.hd.height) : Math.max(this.W, this.H);
+    // a mandala e a pintura livre são só vetor: saem no tamanho máximo
+    const lado = this.arte || this.modoLivre ? LADO_HD : this.hd ? Math.max(this.hd.width, this.hd.height) : Math.max(this.W, this.H);
     const c = this.renderizar(lado);
     // na tela o crédito fica na etiqueta; o arquivo sai do app, então leva o crédito nele
     if (this.arte) escreverCredito(c.getContext('2d'), this.W);

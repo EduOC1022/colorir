@@ -7,6 +7,14 @@ Números no formato `MAIOR.MENOR.CORREÇÃO`:
 
 **Em qualquer uma delas, favoritos e o progresso deles são sempre mantidos.**
 
+## 1.2.0 - 01/12/2026
+
+- Todo desenho numerado também pode ser pintado de forma livre, com as cores que você quiser.
+  A escolha "Por números" ou "Livre" fica junto das cores e pode ser trocada quando quiser,
+  inclusive nos desenhos prontos e nos favoritos.
+- Cada forma tem o próprio progresso: pintar ou recomeçar uma não muda a outra.
+- Se uma forma está pronta e a outra em andamento, o desenho não sai da lista ao pedir mais.
+
 ## 1.1.1 - 01/12/2026
 
 - Corrigido: nomes longos de imagens enviadas saíam do cartão. Agora quebram a linha e

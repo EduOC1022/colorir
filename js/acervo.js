@@ -1,12 +1,15 @@
 // Regras do acervo de desenhos do usuário (tudo guardado no navegador).
 //
-// - Todos os desenhos são de colorir por números.
+// - Todos os desenhos são de colorir por números e também podem ser pintados de forma
+//   livre. Cada forma tem o próprio progresso: `estado`, `pct` e `retrato` são do jogo por
+//   números; `pinturaLivre` guarda os da livre. `forma` é a última escolhida.
 // - "Mais desenhos" acrescenta um lote: pinturas famosas (Wikimedia Commons) e mandalas
 //   do livro da Peaksel. Quando todos já apareceram, voltam os que não estão na lista.
 // - Os desenhos novos aparecem na grade à medida que ficam prontos (~1–2 s cada).
 // - No máximo 100 desenhos não pintados guardados.
 // - Favoritos: no máximo 30, cada desenho uma vez só (sem cópias).
 // - Desenhos pintados que NÃO são favoritos saem do acervo ao pedir mais desenhos.
+//   Se uma das formas está pronta e a outra em andamento, o desenho fica.
 
 import { bd } from './bd.js';
 import { baixarPintura, baixarPinturaHD, gerarContorno, desenharContorno } from './fontes.js';
@@ -29,7 +32,8 @@ const MIGRACOES = [
 ];
 const ESQUEMA = MIGRACOES.at(-1).para;
 
-const pintado = (r) => r.pct >= 100;
+const emAndamento = (r) => (r.estado && r.pct < 100) || (r.pinturaLivre && r.pinturaLivre.pct < 100);
+const pintado = (r) => !emAndamento(r) && (r.pct >= 100 || r.pinturaLivre?.pct >= 100);
 const ativo = (r) => r.status !== 'erro';
 // sai da lista ao pedir mais desenhos
 const descartavel = (r) => !r.favorito && (pintado(r) || !ativo(r));
@@ -241,7 +245,7 @@ export class Acervo {
   // Desenho ainda não começado passa a usar a divisão em áreas mais nova.
   // Os já começados ficam na antiga, senão o progresso salvo se perderia.
   podeAtualizarDivisao(rec) {
-    return rec.modo === 'numeros' && !rec.estado && !rec.pct && rec.seg !== SEG_ATUAL;
+    return rec.modo === 'numeros' && !rec.estado && !rec.pct && !rec.pinturaLivre && rec.seg !== SEG_ATUAL;
   }
 
   // Grava a nova divisão e a miniatura correspondente. Devolve a miniatura.
@@ -277,8 +281,15 @@ export class Acervo {
     return imagemHD;
   }
 
-  async salvarProgresso(id, { estado, pct, retrato }) {
-    await bd.atualizar(id, { estado, pct, retrato, pintadoEm: Date.now() });
+  // `progresso`: { estado, pct, retrato } ou { pinturaLivre }. Só a forma em uso é
+  // gravada, para não mexer na outra.
+  async salvarProgresso(id, progresso) {
+    await bd.atualizar(id, { ...progresso, pintadoEm: Date.now() });
+  }
+
+  // Forma escolhida pela pessoa: 'numeros' ou 'livre'.
+  async escolherForma(id, forma) {
+    await bd.atualizar(id, { forma });
   }
 
   // Imagem do computador do usuário: entra no acervo. Se a mesma imagem já

@@ -6,7 +6,7 @@
 // Cada publicação precisa de uma VERSAO nova, igual à de js/versao.js e do CHANGELOG.md
 // (confira com ferramentas/verificar.mjs). É isso que faz o app se atualizar.
 // Atualizar só troca os arquivos do app: os desenhos e favoritos não são tocados aqui.
-const VERSAO = '1.1.1';
+const VERSAO = '1.2.0';
 const CASCA = `colorir-casca-${VERSAO}`;
 
 const ARQUIVOS = [
@@ -19,6 +19,7 @@ const ARQUIVOS = [
   'js/bd.js',
   'js/fontes.js',
   'js/mandala.js',
+  'js/livre-areas.js',
   'js/analise.js',
   'js/contornos.js',
   'js/numeros.js',
