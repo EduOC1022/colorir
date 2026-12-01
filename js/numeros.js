@@ -258,7 +258,6 @@ export class Numeros {
       c.fill(this.brancos[this.selecionada], 'evenodd');
     }
     c.globalCompositeOperation = 'source-over';
-    escreverCredito(c, this.W);
   }
 
   // Padrão da cor escolhida: quadradinhos de tamanho fixo na tela, em qualquer zoom.
@@ -347,6 +346,9 @@ export class Numeros {
   // Imagem para baixar, na melhor resolução disponível.
   exportar() {
     const lado = this.arte ? LADO_HD : this.hd ? Math.max(this.hd.width, this.hd.height) : Math.max(this.W, this.H);
-    return new Promise((ok) => this.renderizar(lado).toBlob(ok, 'image/jpeg', 0.94));
+    const c = this.renderizar(lado);
+    // na tela o crédito fica na etiqueta; o arquivo sai do app, então leva o crédito nele
+    if (this.arte) escreverCredito(c.getContext('2d'), this.W);
+    return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.94));
   }
 }

@@ -5,7 +5,8 @@
 
 export const LADO = 4000; // tamanho do quadro no SVG
 
-// Crédito exigido pela licença. Não remova: aparece na galeria, no jogo e na imagem baixada.
+// Crédito exigido pela licença. Não remova: aparece na galeria e na imagem baixada
+// (no jogo, fica na etiqueta #credito do index.html, com os links).
 export const CREDITO = {
   curto: 'Peaksel · CC BY-SA 4.0',
   linhas: ['Mandala: Peaksel · Wikimedia Commons', 'CC BY-SA 4.0 · cores adicionadas'],
@@ -61,7 +62,7 @@ export function desenharArte(ctx, formas, lado, visivel = [0, 0, lado, lado]) {
   ctx.restore();
 }
 
-// Escreve a fonte no canto inferior direito do quadro.
+// Escreve a fonte no canto inferior direito (só na imagem baixada).
 export function escreverCredito(ctx, lado) {
   const corpo = lado * 0.0175;
   ctx.save();
