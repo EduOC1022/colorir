@@ -2,7 +2,7 @@
 // Roda no Web Worker (numeros-worker.js).
 //
 // Pinturas e fotos usam `gerar` (analisa as cores da imagem). Mandalas usam
-// `gerarDeFormas` (as áreas vêm das próprias formas desenhadas, sem adivinhar nada).
+// `gerarDeAreas` (as áreas e cores já vêm prontas no arquivo da mandala).
 //
 // Etapas:
 //  1. k-means reduz a imagem a K cores (determinístico: mesma imagem → mesmas áreas)
@@ -136,37 +136,58 @@ export function gerar(px, W, H, K = 16, minimo = minimoPadrao(W, H), versao = 1)
   return finalizar(idx, areas, centros, W, H);
 }
 
-// Mandalas: `px` é um mapa em que cada forma foi pintada com uma cor-código única
-// (ver `codigo`). Os pixels misturados das bordas (anti-aliasing) não têm código
-// válido e vão para a forma mais próxima, então a divisão segue o desenho exato.
-export const codigo = (forma) => Math.imul(forma + 1, 0x9e3779) & 0xffffff;
-
-export function gerarDeFormas(px, W, H, corDaForma, paleta) {
-  const N = W * H;
-  const formaDe = new Map(corDaForma.map((_, f) => [codigo(f), f]));
-  const forma = new Int32Array(N).fill(-1);
-  for (let p = 0, j = 0; p < N; p++, j += 4) {
-    const f = formaDe.get((px[j] << 16) | (px[j + 1] << 8) | px[j + 2]);
-    if (f !== undefined) forma[p] = f;
+// Mandalas: `px` é o desenho em preto e branco e `areas` traz [x, y, raio, cor] de
+// cada área, calculado uma vez e gravado no arquivo. A área nº i é sempre a mesma em
+// qualquer navegador, então o progresso salvo não depende de como ele desenha.
+//
+// Cada área nasce no seu ponto, ocupa a parte branca em volta e depois avança por
+// baixo do traço até encontrar a vizinha (a divisa fica escondida sob a tinta).
+export function gerarDeAreas(px, W, H, areas, paleta) {
+  const N = W * H, total = areas.length;
+  const rot = new Int32Array(N);
+  const branco = (p) => px[p * 4] >= 128;
+  const fila = new Int32Array(N);
+  let ini = 0, fim = 0;
+  const marcar = (p, r) => { rot[p] = r; fila[fim++] = p; };
+  const vizinhos = (p, fazer) => {
+    const x = p % W;
+    if (x > 0) fazer(p - 1);
+    if (x < W - 1) fazer(p + 1);
+    if (p >= W) fazer(p - W);
+    if (p < N - W) fazer(p + W);
+  };
+  const corDaRegiao = new Uint8Array(total + 1);
+  const rotulos = new Float32Array((total + 1) * 3);
+  areas.forEach(([x, y, raio, cor], i) => {
+    corDaRegiao[i + 1] = cor;
+    rotulos.set([x, y, raio], (i + 1) * 3);
+    const p = Math.floor(y) * W + Math.floor(x);
+    if (!rot[p]) marcar(p, i + 1);
+  });
+  // 1. parte branca de cada área
+  while (ini < fim) {
+    const p = fila[ini++];
+    vizinhos(p, (q) => { if (!rot[q] && branco(q)) marcar(q, rot[p]); });
   }
-  // espalha as formas para os pixels misturados, em ondas
-  let onda = [];
-  for (let p = 0; p < N; p++) if (forma[p] < 0) onda.push(p);
-  while (onda.length) {
-    const resto = [], novos = [];
-    for (const p of onda) {
-      const x = p % W;
-      const q = [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]
-        .find((v) => v >= 0 && v < N && forma[v] >= 0);
-      if (q === undefined) resto.push(p);
-      else novos.push(p, forma[q]);
-    }
-    if (!novos.length) throw new Error('mapa de formas ilegível');
-    for (let i = 0; i < novos.length; i += 2) forma[novos[i]] = novos[i + 1];
-    onda = resto;
+  // 2. avança sob o traço; um vão branco pequeno demais para ser uma área
+  //    é ocupado inteiro por quem chegar primeiro (nunca fica dividido)
+  ini = 0;
+  const pilha = [];
+  while (ini < fim) {
+    const p = fila[ini++], r = rot[p];
+    vizinhos(p, (q) => {
+      if (rot[q]) return;
+      marcar(q, r);
+      if (!branco(q)) return;
+      pilha.push(q);
+      while (pilha.length) {
+        vizinhos(pilha.pop(), (v) => {
+          if (!rot[v] && branco(v)) { marcar(v, r); pilha.push(v); }
+        });
+      }
+    });
   }
-  const areas = fundir(forma, W, H, minimoPadrao(W, H), LARGURA_MIN[2]);
-  return finalizar(forma, areas, paleta, W, H, corDaForma);
+  return { rot, total, corDaRegiao, rotulos, paleta };
 }
 
 // Filtro de maioria: cada pixel vira a cor mais comum no quadrado (2·raio+1)² ao redor.
@@ -251,13 +272,11 @@ function fundir(idx, W, H, minimo, larguraMin) {
 }
 
 // Numera as cores, calcula caixas e acha o lugar de cada número.
-// `corDe` traduz o valor de idx para a posição em `centros` (só nas mandalas).
-function finalizar(idx, { rot, total, primeiro }, centros, W, H, corDe = null) {
+function finalizar(idx, { rot, total, primeiro }, centros, W, H) {
   const N = W * H;
-  const corEm = (p) => (corDe ? corDe[idx[p]] : idx[p]);
 
   // --- 5. numera as cores usadas, da mais escura para a mais clara
-  const usadas = [...new Set(Array.from({ length: total }, (_, r) => corEm(primeiro[r + 1])))];
+  const usadas = [...new Set(Array.from({ length: total }, (_, r) => idx[primeiro[r + 1]]))];
   const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
   usadas.sort((a, b) => lum(centros[a]) - lum(centros[b]));
   const novoIndice = new Int16Array(centros.length).fill(-1);
@@ -265,7 +284,7 @@ function finalizar(idx, { rot, total, primeiro }, centros, W, H, corDe = null) {
   const paleta = usadas.map((c) => centros[c].map(Math.round));
 
   const corDaRegiao = new Uint8Array(total + 1);
-  for (let p = 0; p < N; p++) corDaRegiao[rot[p]] = novoIndice[corEm(p)];
+  for (let p = 0; p < N; p++) corDaRegiao[rot[p]] = novoIndice[idx[p]];
 
   // --- 6. transformada de distância para posicionar os números
   const d = new Uint16Array(N);

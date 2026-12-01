@@ -22,19 +22,23 @@ toque nas áreas com aquele número. Ao acertar, a área revela as cores origina
   da Vinci...), baixadas do [Wikimedia Commons](https://commons.wikimedia.org) em boa
   resolução (1400 px). Lista em `pinturas/pinturas.json`. Para incluir outra, adicione o
   nome exato do arquivo no Commons (confira se é domínio público).
-- **Mandalas coloridas** criadas pelo próprio app (`js/fontes.js`): simetria radial,
-  paletas harmônicas, sem limite e funcionam offline.
+- **30 mandalas** do livro "Mandala Coloring Pages for Adults", de
+  [Peaksel](https://commons.wikimedia.org/wiki/File:Mandala_Coloring_Pages_for_Adults_-_Printable_Coloring_Book.pdf),
+  licença [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br), coloridas
+  para este app (as versões coloridas usam a mesma licença). A fonte aparece no canto inferior
+  direito de cada quadro: na galeria, no jogo e na imagem baixada. **Não remova o crédito.**
+  Detalhes em [mandalas/LICENCA.md](mandalas/LICENCA.md).
 
-"✨ Mais desenhos" acrescenta um lote de **5** (3 pinturas + 2 mandalas, intercaladas;
-as 47 pinturas duram 16 lotes, depois vêm só mandalas). Cada desenho aparece assim que fica
+"✨ Mais desenhos" acrescenta um lote de **5** (3 pinturas + 2 mandalas, intercaladas; se
+faltar de um tipo, completa com o outro). Quando todos os 77 já apareceram, voltam os que
+saíram da lista, nunca um que ainda está nela. É preciso ter internet para trazer novos. Cada desenho aparece assim que fica
 pronto e o lote inteiro leva cerca de **5–12 s** (depende da internet). Enquanto carrega, a grade mostra cartões "esqueleto" animados
 no lugar dos desenhos e o botão mostra o progresso ("Carregando desenhos… 2/5"); ele volta
 a ficar disponível quando o lote termina.
 
-### Por que não IA?
-Testamos o Pollinations.ai (gratuito, sem chave): o limite é **1 imagem a cada ~45 s**,
-ou seja, ~3,7 min para um lote de 5. As pinturas do Commons levam 0,5–2 s cada e as mandalas
-~0,15 s. Com uma chave paga de IA dá para voltar a gerar por IA (fonte separada em `js/fontes.js`).
+### Antes de acrescentar imagens
+Confira a licença. **Colocar a fonte não dá permissão de uso:** só use material em domínio
+público ou com licença que permita publicar e adaptar.
 
 ## Seus desenhos e favoritos
 
@@ -55,13 +59,16 @@ ou seja, ~3,7 min para um lote de 5. As pinturas do Commons levam 0,5–2 s cada
 
 - `js/acervo.js`: lotes, limites, favoritos e preparo dos desenhos; `js/bd.js`: IndexedDB
 - `js/fontes.js`: download das pinturas (normal e HD) e miniatura sem cor
-- `js/mandala.js`: mandalas como formas vetoriais
+- `js/mandala.js`: lista, leitura, desenho e crédito das mandalas
+- `mandalas/*.svg`: arte original em vetor + cores e áreas (em `<metadata>`)
+- `ferramentas/`: scripts que geraram as mandalas (ver abaixo)
 - `js/analise.js` + `js/numeros-worker.js`: preparam o desenho num Web Worker
 - `js/numeros-gerador.js`: divide em áreas.
   - Pinturas: k-means reduz a K cores, filtros de maioria alisam as bordas e áreas pequenas
     ou finas são fundidas.
-  - Mandalas: cada forma é pintada com uma cor-código num mapa de 2000 px, então as áreas
-    seguem o desenho exato, sem depender da análise da imagem.
+  - Mandalas: o ponto e a cor de cada área já vêm no SVG, então a área nº X é a mesma em
+    qualquer navegador. Cada uma avança por baixo do traço até a vizinha, e a cor é
+    multiplicada sobre a arte, por isso não vaza e o traço continua intacto.
 - `js/contornos.js`: transforma as divisões em linhas vetoriais. Cada fronteira é traçada uma
   vez só e usada pelas duas áreas vizinhas (sem linha dupla nem fresta).
 - `js/numeros.js`: o jogo. Redesenha tudo na resolução da tela a cada zoom (só o que está
@@ -72,6 +79,12 @@ ou seja, ~3,7 min para um lote de 5. As pinturas do Commons levam 0,5–2 s cada
 Ao abrir uma pintura, o app baixa uma versão de até **3200 px** em segundo plano (o original
 precisa ser maior que a versão normal). Dá para pintar enquanto ela carrega. As 15 últimas
 ficam guardadas. Mandalas são vetoriais, nítidas em qualquer zoom.
+
+### Como as mandalas foram geradas
+`mandalas-extrair.py` lê as formas vetoriais do PDF (descomprimido com o Ghostscript) e
+`mandalas-colorir.mjs` agrupa as áreas pela simetria, escolhe as cores e grava os SVGs.
+**Não gere de novo as mandalas já publicadas:** a ordem das áreas mudaria e estragaria o
+progresso salvo. Para novas versões, use outros nomes de arquivo.
 
 ### Cuidado: versões da divisão (`seg`)
 O progresso salvo depende da divisão em áreas. Por isso cada desenho guarda a versão usada:

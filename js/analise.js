@@ -1,29 +1,27 @@
 // Prepara um desenho para o jogo: lê a imagem (ou as formas da mandala), divide em
 // áreas e traça as linhas no Web Worker. Usado pelo jogo e pelas miniaturas.
 
-import { codigo } from './numeros-gerador.js';
-import { criarMandala, pintarMandala, pintarMapa } from './mandala.js';
+import { LADO, lerMandala, desenharArte } from './mandala.js';
 
 const TAM = 1400; // lado maior de trabalho das imagens (não mude: o progresso salvo depende dele)
-const TAM_MAPA = 2000; // lado do mapa de áreas das mandalas
+const TAM_MANDALA = 2400; // lado do mapa de áreas das mandalas
 
-// `rec`: { imagem: Blob, origem, semente, cores, minimo, seg }
-// Devolve { W, H, rot, total, corDaRegiao, rotulos, paleta, trechos, base, pintar }:
-//   base   = imagem colorida em resolução normal (ImageBitmap), ou null
-//   pintar = função que desenha o colorido como vetor (só mandalas), ou null
+// `rec`: { imagem: Blob, origem, cores, minimo, seg }
+// Devolve { W, H, rot, total, corDaRegiao, rotulos, paleta, trechos, base, arte }:
+//   base = imagem colorida em resolução normal (ImageBitmap), ou null nas mandalas
+//   arte = formas vetoriais da mandala (traço original), ou null nas imagens
 export async function analisar(rec) {
-  const mandala = rec.origem === 'mandala' ? criarMandala(rec.semente) : null;
-  const pintar = mandala ? (ctx, W) => pintarMandala(ctx, mandala, W) : null;
-
-  if (mandala && rec.seg === 2) {
-    const W = TAM_MAPA, H = TAM_MAPA;
+  if (rec.origem === 'livro') {
+    const W = TAM_MANDALA, H = TAM_MANDALA;
+    const { paleta, areas, formas } = lerMandala(await rec.imagem.text());
     const ctx = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
-    pintarMapa(ctx, mandala, W, (i) => `#${codigo(i).toString(16).padStart(6, '0')}`);
-    const nomes = [mandala.fundo, ...mandala.formas.map((f) => f.cor)];
-    const cores = [...new Set(nomes)];
-    const formas = { corDaForma: nomes.map((n) => cores.indexOf(n)), paleta: emRGB(cores) };
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, W, H);
+    desenharArte(ctx, formas, W);
     const px = ctx.getImageData(0, 0, W, H).data;
-    return { W, H, base: null, pintar, ...(await noWorker({ px, W, H, formas })) };
+    const e = W / LADO;
+    const noMapa = areas.map(([x, y, raio, cor]) => [x * e, y * e, raio * e, cor]);
+    return { W, H, base: null, arte: formas, ...(await noWorker({ px, W, H, areas: noMapa, paleta })) };
   }
 
   const img = new Image();
@@ -41,9 +39,9 @@ export async function analisar(rec) {
     t.imageSmoothingQuality = 'high';
     t.drawImage(img, 0, 0, W, H);
     const px = t.getImageData(0, 0, W, H).data;
-    const base = pintar ? null : await createImageBitmap(tmp);
+    const base = await createImageBitmap(tmp);
     const dados = await noWorker({ px, W, H, cores: rec.cores, minimo: rec.minimo, versao: rec.seg || 1 });
-    return { W, H, base, pintar, ...dados };
+    return { W, H, base, arte: null, ...dados };
   } finally {
     URL.revokeObjectURL(img.src);
   }
@@ -55,15 +53,5 @@ function noWorker(pedido) {
     w.onmessage = (e) => { ok(e.data); w.terminate(); };
     w.onerror = (e) => { falha(new Error(e.message || 'falha ao dividir o desenho')); w.terminate(); };
     w.postMessage(pedido, [pedido.px.buffer]);
-  });
-}
-
-// Converte cores CSS (hsl) em [r, g, b].
-function emRGB(cores) {
-  const ctx = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
-  return cores.map((c) => {
-    ctx.fillStyle = c;
-    ctx.fillRect(0, 0, 1, 1);
-    return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
   });
 }

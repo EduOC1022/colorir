@@ -2,18 +2,20 @@
 //
 // - Todos os desenhos são de colorir por números.
 // - "Mais desenhos" acrescenta um lote: pinturas famosas (Wikimedia Commons) e mandalas
-//   geradas no próprio app. Quando as pinturas acabam, vêm só mandalas.
+//   do livro da Peaksel. Quando todos já apareceram, voltam os que não estão na lista.
 // - Os desenhos novos aparecem na grade à medida que ficam prontos (~1–2 s cada).
 // - No máximo 100 desenhos não pintados guardados.
 // - Favoritos: no máximo 30, cada desenho uma vez só (sem cópias).
 // - Desenhos pintados que NÃO são favoritos saem do acervo ao pedir mais desenhos.
 
 import { bd } from './bd.js';
-import { baixarPintura, baixarPinturaHD, gerarMandala, gerarContorno, desenharContorno } from './fontes.js';
+import { baixarPintura, baixarPinturaHD, gerarContorno, desenharContorno } from './fontes.js';
+import { MANDALAS, baixarMandala } from './mandala.js';
 import { SEG_ATUAL } from './numeros-gerador.js';
 
 export const LOTE = 5;
-export const PINTURAS_POR_LOTE = 3; // o resto do lote (2) são mandalas
+export const PINTURAS_POR_LOTE = 3;
+export const MANDALAS_POR_LOTE = LOTE - PINTURAS_POR_LOTE;
 export const LIMITE_GUARDADOS = 100;
 export const LIMITE_FAVORITOS = 30;
 const LIMITE_HD = 15; // quantas pinturas em alta resolução ficam guardadas (as últimas abertas)
@@ -21,8 +23,10 @@ const ESQUEMA = 2; // ao mudar, o acervo antigo do usuário é apagado (reset)
 
 const pintado = (r) => r.pct >= 100;
 const ativo = (r) => r.status !== 'erro';
+// sai da lista ao pedir mais desenhos
+const descartavel = (r) => (pintado(r) && !r.favorito) || !ativo(r);
 
-// "Impressão digital" do desenho: a mesma pintura, a mesma mandala ou a mesma imagem
+// "Impressão digital" do desenho: a mesma pintura, mandala ou imagem
 // (pelo SHA-256 do conteúdo) contam como o mesmo desenho.
 const digitalDe = (r) => r.hash || r.id;
 
@@ -52,10 +56,25 @@ export class Acervo {
       await bd.limpar();
       await bd.definirMeta('esquema', ESQUEMA);
     }
-    const todos = await bd.todos();
-    if (!todos.length) await this.outros();
+    await this._trocarMandalasAntigas();
+    let todos = await bd.todos();
+    if (!todos.length) {
+      await this.outros();
+      todos = await bd.todos();
+    }
     // retoma o que ficou pela metade (aba fechada no meio)
     for (const r of todos.sort((a, b) => a.criado - b.criado)) if (r.status === 'gerando') this._enfileirar(r.id);
+  }
+
+  // As mandalas geradas pelo app (versões antigas) foram substituídas pelas do livro:
+  // apaga todas e põe novas no lugar das que ainda não tinham sido pintadas.
+  async _trocarMandalasAntigas() {
+    const antigas = (await bd.todos()).filter((r) => r.origem === 'mandala');
+    if (!antigas.length) return;
+    for (const r of antigas) await bd.apagar(r.id);
+    const { guardados } = await this.contagem();
+    const n = Math.max(MANDALAS_POR_LOTE, antigas.filter((r) => !pintado(r)).length);
+    await this._acrescentar(0, Math.min(n, LIMITE_GUARDADOS - guardados));
   }
 
   // Todos os desenhos guardados, em ordem de chegada.
@@ -76,60 +95,67 @@ export class Acervo {
     };
   }
 
-  // Dá para pedir mais agora? Não, se: chegou a 100, ainda está preparando o lote anterior,
-  // ou está sem internet (as mandalas funcionam offline, então nesse caso pode).
+  // Dá para pedir mais agora? Não, se: chegou a 100, ainda está preparando o lote
+  // anterior, está sem internet ou todos os desenhos já estão na lista.
   async podeGerar() {
-    if (this.fila.length || this.atual) return false;
+    if (this.fila.length || this.atual || !navigator.onLine) return false;
     const { guardados } = await this.contagem();
-    return guardados < LIMITE_GUARDADOS;
+    return guardados < LIMITE_GUARDADOS && !(await this.temTodos());
+  }
+
+  async temTodos() {
+    const naLista = new Set((await bd.todos()).filter((r) => !descartavel(r)).map((r) => r.arquivo));
+    return [...this.pinturas, ...MANDALAS].every((d) => naLista.has(d.arquivo));
   }
 
   // Acrescenta um lote (se ainda não chegou ao limite de 100 não pintados).
   async outros() {
-    for (const r of await bd.todos()) {
-      if ((pintado(r) && !r.favorito) || r.status === 'erro') await bd.apagar(r.id);
-    }
+    if (!navigator.onLine) return;
+    for (const r of await bd.todos()) if (descartavel(r)) await bd.apagar(r.id);
     const { guardados } = await this.contagem();
     const vagas = Math.min(LOTE, LIMITE_GUARDADOS - guardados);
-    if (vagas <= 0) return { novos: 0 };
+    if (vagas <= 0) return;
+    // se faltar de um tipo, completa com o outro
+    const p = (await this._livres(this.pinturas, 'pinturasUsadas')).length;
+    const m = (await this._livres(MANDALAS, 'mandalasUsadas')).length;
+    const nPinturas = Math.min(p, Math.max(Math.min(PINTURAS_POR_LOTE, vagas), vagas - m));
+    await this._acrescentar(nPinturas, Math.min(m, vagas - nPinturas));
+  }
 
-    // pinturas já usadas e sementes de mandala: do registro salvo E dos desenhos existentes,
-    // para nunca recriar (e sobrescrever) um desenho que já está no acervo
-    const todos = await bd.todos();
-    const usadas = new Set([
-      ...(await bd.meta('pinturasUsadas', [])),
-      ...todos.filter((r) => r.origem === 'pintura').map((r) => r.arquivo),
-    ]);
-    let semente = Math.max(
-      await bd.meta('semente', Math.floor(Math.random() * 1e6)),
-      ...todos.filter((r) => r.origem === 'mandala').map((r) => r.semente),
-    );
-    const restantes = navigator.onLine ? this.pinturas.filter((p) => !usadas.has(p.arquivo)) : [];
-    const nPinturas = Math.min(restantes.length, PINTURAS_POR_LOTE, vagas);
-    const novos = [];
-    const base = Date.now();
+  // Itens que podem entrar agora: primeiro os que nunca apareceram, na ordem; depois
+  // os que já apareceram e saíram. Nunca um que está na lista (apagaria o progresso).
+  async _livres(itens, chave) {
+    const naLista = new Set((await bd.todos()).map((r) => r.arquivo));
+    const usados = new Set(await bd.meta(chave, []));
+    const fora = itens.filter((i) => !naLista.has(i.arquivo));
+    return [...fora.filter((i) => !usados.has(i.arquivo)), ...fora.filter((i) => usados.has(i.arquivo))];
+  }
 
-    // intercala pinturas e mandalas no lote
-    for (let i = 0, ip = 0; i < vagas; i++) {
-      const querPintura = ip < nPinturas && (i % 2 === 0 || vagas - i <= nPinturas - ip);
-      let rec;
-      if (querPintura) {
-        const p = restantes[ip++];
-        usadas.add(p.arquivo);
-        rec = { id: `pint:${p.arquivo}`, origem: 'pintura', arquivo: p.arquivo, titulo: p.titulo, autor: `${p.autor}, ${p.ano}`, cores: 16 };
-      } else {
-        semente++;
-        rec = { id: `mand:${semente}`, origem: 'mandala', semente, titulo: 'Mandala' };
-      }
-      novos.push(Object.assign(rec, { modo: 'numeros', status: 'gerando', favorito: false, pct: 0, criado: base + i }));
-    }
+  async _acrescentar(nPinturas, nMandalas) {
+    const pinturas = (await this._livres(this.pinturas, 'pinturasUsadas')).slice(0, nPinturas).map((p) => ({
+      id: `pint:${p.arquivo}`, origem: 'pintura', arquivo: p.arquivo, titulo: p.titulo, autor: `${p.autor}, ${p.ano}`, cores: 16,
+    }));
+    const mandalas = (await this._livres(MANDALAS, 'mandalasUsadas')).slice(0, nMandalas).map((m) => ({
+      id: `livro:${m.arquivo}`, origem: 'livro', arquivo: m.arquivo, titulo: m.titulo,
+    }));
     // grava primeiro o que já foi usado, depois os desenhos (se a página fechar no meio, nada se repete)
-    await bd.definirMeta('pinturasUsadas', [...usadas]);
-    await bd.definirMeta('semente', semente);
-    for (const rec of novos) if (!(await bd.obter(rec.id))) await bd.salvar(rec);
+    for (const [chave, lista] of [['pinturasUsadas', pinturas], ['mandalasUsadas', mandalas]]) {
+      const usados = new Set(await bd.meta(chave, []));
+      lista.forEach((r) => usados.add(r.arquivo));
+      await bd.definirMeta(chave, [...usados]);
+    }
+    // intercala pinturas e mandalas
+    const novos = [];
+    while (pinturas.length || mandalas.length) {
+      if (pinturas.length) novos.push(pinturas.shift());
+      if (mandalas.length) novos.push(mandalas.shift());
+    }
+    const base = Date.now();
+    for (const [i, rec] of novos.entries()) {
+      await bd.salvar(Object.assign(rec, { modo: 'numeros', status: 'gerando', favorito: false, pct: 0, criado: base + i }));
+    }
     this.lote = { total: novos.length, feitos: 0 };
     novos.forEach((r) => this._enfileirar(r.id));
-    return { novos: novos.length };
   }
 
   _enfileirar(id) {
@@ -159,14 +185,8 @@ export class Acervo {
     const rec = await bd.obter(id);
     if (!rec || rec.status !== 'gerando') return;
     try {
-      let imagem, mudancas = {};
-      if (rec.origem === 'pintura') imagem = await baixarPintura(rec.arquivo);
-      else {
-        const m = await gerarMandala(rec.semente);
-        imagem = m.blob;
-        mudancas = { titulo: m.titulo, cores: m.cores };
-      }
-      Object.assign(mudancas, { imagem, seg: SEG_ATUAL });
+      const imagem = await (rec.origem === 'livro' ? baixarMandala : baixarPintura)(rec.arquivo);
+      const mudancas = { imagem, seg: SEG_ATUAL };
       const contorno = await gerarContorno({ ...rec, ...mudancas });
       await bd.atualizar(id, { ...mudancas, contorno, hash: await resumo(imagem), status: 'pronto' });
     } catch (err) {
@@ -207,8 +227,8 @@ export class Acervo {
   }
 
   // Grava a nova divisão e a miniatura correspondente. Devolve a miniatura.
-  async atualizarDivisao(id, { W, H, trechos }) {
-    const contorno = await desenharContorno(W, H, trechos);
+  async atualizarDivisao(id, dados) {
+    const contorno = await desenharContorno(dados);
     await bd.atualizar(id, { seg: SEG_ATUAL, contorno });
     return contorno;
   }

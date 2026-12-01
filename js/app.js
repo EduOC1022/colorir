@@ -1,5 +1,6 @@
 import { Pintura } from './pintura.js';
 import { Numeros } from './numeros.js';
+import { CREDITO } from './mandala.js';
 import { SEG_ATUAL } from './numeros-gerador.js';
 import { Acervo, LIMITE_GUARDADOS, LIMITE_FAVORITOS } from './acervo.js';
 
@@ -55,7 +56,7 @@ const fonteDe = (rec) => urlDe(rec, 'imagem');
 // Galeria: por números aparece sem cor até começar; depois como você deixou; colorida quando pronta.
 function miniaturaDe(rec) {
   if (rec.status !== 'pronto') return '';
-  if (rec.pct >= 100) return rec.modo === 'numeros' ? urlDe(rec, 'imagem') : rec.retrato || urlDe(rec, 'imagem');
+  if (rec.pct >= 100) return rec.modo === 'numeros' && rec.origem !== 'livro' ? urlDe(rec, 'imagem') : rec.retrato || urlDe(rec, 'imagem');
   if (rec.retrato) return rec.retrato;
   if (rec.modo === 'numeros') return urlDe(rec, 'contorno');
   return urlDe(rec, 'imagem');
@@ -96,7 +97,9 @@ async function montarGaleria() {
   ]);
   $('conta-favoritos').textContent = `${conta.favoritos}/${LIMITE_FAVORITOS}`;
   $('barra-lote').hidden = aba !== 'pintar';
-  $('conta-guardados').textContent = `${conta.prontos}/${LIMITE_GUARDADOS} desenhos sem pintar`;
+  $('conta-guardados').textContent = (await acervo.temTodos())
+    ? 'Você já tem todos os desenhos. Termine alguns para trazer outros.'
+    : `${conta.prontos}/${LIMITE_GUARDADOS} desenhos sem pintar`;
 
   // botão: disponível só quando dá para gerar; enquanto carrega, mostra o progresso
   const { feitos, total } = acervo.progressoLote();
@@ -134,10 +137,16 @@ function cartao(rec) {
   const a = document.createElement('a');
   a.className = 'cartao';
   a.href = `#/p/${encodeURIComponent(rec.id)}`;
-  a.innerHTML = '<img alt="" loading="lazy" decoding="async"><span class="nome"></span>';
+  a.innerHTML = '<div class="quadro"><img alt="" loading="lazy" decoding="async"></div><span class="nome"></span>';
   const src = miniaturaDe(rec);
   if (src) a.querySelector('img').src = src;
   a.querySelector('.nome').textContent = rec.titulo;
+  if (rec.origem === 'livro') {
+    const fonte = document.createElement('small');
+    fonte.className = 'fonte';
+    fonte.textContent = CREDITO.curto;
+    a.querySelector('.quadro').append(fonte);
+  }
   if (rec.autor) {
     const autor = document.createElement('small');
     autor.className = 'autor';
@@ -292,6 +301,7 @@ async function abrir(rec) {
   $('tela-galeria').hidden = true;
   tela.hidden = false;
   $('fim').hidden = true;
+  $('credito').hidden = rec.origem !== 'livro';
   $('titulo').textContent = rec.titulo;
   document.title = `${rec.titulo} · Colorir`;
   $('carregando').hidden = false;
@@ -780,6 +790,9 @@ function soltar(e) {
 visor.addEventListener('pointerup', soltar);
 visor.addEventListener('pointercancel', soltar);
 visor.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// os links do crédito não devem pintar nem arrastar o desenho
+$('credito').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 // ?debug expõe os motores no console, para testes
 if (location.search.includes('debug')) Object.assign(globalThis, { numeros, livre, vista, obterAcervo: () => acervo });

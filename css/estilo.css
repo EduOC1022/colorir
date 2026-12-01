@@ -224,3 +224,15 @@ button { font: inherit; color: inherit; }
   position: absolute; left: 50%; bottom: 12px; translate: -50% 0; pointer-events: none;
   background: #2b2118cc; color: #fff; font-size: .8rem; padding: 6px 14px; border-radius: 999px; white-space: nowrap;
 }
+
+/* Fonte das mandalas (crédito exigido pela licença) */
+.quadro { position: relative; }
+.cartao .fonte {
+  position: absolute; right: 0; bottom: 0; background: #ffffffe6; color: #444;
+  font-size: .62rem; line-height: 1.2; padding: 2px 4px; border-radius: 4px;
+}
+.credito {
+  position: absolute; right: 8px; bottom: 8px; z-index: 1; cursor: default;
+  background: #ffffffe6; color: #444; font-size: .72rem; padding: 4px 8px; border-radius: 6px;
+}
+.credito a { color: inherit; }

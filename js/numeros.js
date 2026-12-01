@@ -2,13 +2,16 @@
 // O desenho é dividido em áreas (analise.js). Cada área mostra um número; quando o
 // jogador toca com a cor certa, a área revela a imagem original.
 //
-// Tudo é desenhado direto na resolução da tela, a cada mudança de zoom:
-//   1. a imagem colorida (mandalas: como vetor; pinturas: em alta resolução)
+// Tudo é desenhado direto na resolução da tela, a cada mudança de zoom.
+// Mandalas: a arte original (vetor), com as cores multiplicadas por cima, então o
+// traço preto continua intacto. Pinturas:
+//   1. a imagem colorida, em alta resolução
 //   2. por cima, as áreas que faltam, em branco (ou quadriculadas, se forem da cor escolhida)
 //   3. as linhas e os números
 // Por isso linhas e números ficam nítidos em qualquer zoom.
 
 import { analisar } from './analise.js';
+import { desenharArte, escreverCredito } from './mandala.js';
 import { linhasDosTrechos, formasDasAreas, caixasDosTrechos, caixasDasAreas } from './contornos.js';
 
 const COR_LINHA = '#3d3d3d';
@@ -82,13 +85,21 @@ export class Numeros {
 
   // Junta num caminho só, por cor, as áreas que faltam; e as linhas em volta delas.
   _refazerCaminhos(soCor = -1) {
-    if (soCor < 0) this.brancos = [];
+    if (soCor < 0) {
+      this.brancos = [];
+      this.pintadas = [];
+    }
     this.porCor.forEach((lista, cor) => {
       if (soCor >= 0 && cor !== soCor) return;
       const p = new Path2D();
       for (const r of lista) if (!this.feitas[r]) p.addPath(this.formas[r]);
       this.brancos[cor] = p;
+      if (!this.arte) return;
+      const f = new Path2D();
+      for (const r of lista) if (this.feitas[r]) f.addPath(this.formas[r]);
+      this.pintadas[cor] = f;
     });
+    if (this.arte) return; // a mandala já tem o próprio traço
     this.contorno = new Path2D();
     this.linhas.forEach((l, t) => { if (this._linhaVisivel(t)) this.contorno.addPath(l); });
   }
@@ -193,14 +204,16 @@ export class Numeros {
     c.fillStyle = '#fff';
     c.fill();
     c.clip();
+    if (this.arte) {
+      this._mandala(c, escala, destacar, visivel);
+      c.restore();
+      return;
+    }
     if (this.feitas.includes(1)) {
-      if (this.pintar) this.pintar(c, W);
-      else {
-        // reduzida, a versão normal basta (e é mais leve); ampliada, usa a HD
-        const img = this.hd && escala * W > this.base.width ? this.hd : this.base;
-        c.imageSmoothingQuality = 'high';
-        c.drawImage(img, 0, 0, W, H);
-      }
+      // reduzida, a versão normal basta (e é mais leve); ampliada, usa a HD
+      const img = this.hd && escala * W > this.base.width ? this.hd : this.base;
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(img, 0, 0, W, H);
     }
     // com zoom, desenha só o que está na tela (bem mais leve); sem zoom, tudo de uma vez
     const [x0, y0, x1, y1] = visivel;
@@ -217,11 +230,7 @@ export class Numeros {
         }
       }
       c.fillStyle = '#fff';
-      if (destacar && cor === this.selecionada) {
-        const padrao = this._quadriculado(c);
-        padrao.setTransform(new DOMMatrix().scale(1 / escala));
-        c.fillStyle = padrao;
-      }
+      if (destacar && cor === this.selecionada) c.fillStyle = this._quadriculado(c, escala);
       c.fill(forma, 'evenodd');
     });
     c.lineWidth = espessura / escala;
@@ -235,8 +244,25 @@ export class Numeros {
     c.restore();
   }
 
+  // Arte em preto e branco e, por cima, as cores em modo "multiplicar": o branco
+  // vira a cor e o preto continua preto, com as bordas do traço perfeitas.
+  _mandala(c, escala, destacar, visivel) {
+    desenharArte(c, this.arte, this.W, visivel);
+    c.globalCompositeOperation = 'multiply';
+    this.pintadas.forEach((forma, cor) => {
+      c.fillStyle = `rgb(${this.paleta[cor]})`;
+      c.fill(forma, 'evenodd');
+    });
+    if (destacar && this.faltam[this.selecionada]) {
+      c.fillStyle = this._quadriculado(c, escala);
+      c.fill(this.brancos[this.selecionada], 'evenodd');
+    }
+    c.globalCompositeOperation = 'source-over';
+    escreverCredito(c, this.W);
+  }
+
   // Padrão da cor escolhida: quadradinhos de tamanho fixo na tela, em qualquer zoom.
-  _quadriculado(c) {
+  _quadriculado(c, escala) {
     if (!this.padrao) {
       const q = new OffscreenCanvas(12, 12);
       const t = q.getContext('2d');
@@ -247,6 +273,7 @@ export class Numeros {
       t.fillRect(6, 6, 6, 6);
       this.padrao = c.createPattern(q, 'repeat');
     }
+    this.padrao.setTransform(new DOMMatrix().scale(1 / escala));
     return this.padrao;
   }
 
@@ -319,7 +346,7 @@ export class Numeros {
 
   // Imagem para baixar, na melhor resolução disponível.
   exportar() {
-    const lado = this.pintar ? LADO_HD : this.hd ? Math.max(this.hd.width, this.hd.height) : Math.max(this.W, this.H);
+    const lado = this.arte ? LADO_HD : this.hd ? Math.max(this.hd.width, this.hd.height) : Math.max(this.W, this.H);
     return new Promise((ok) => this.renderizar(lado).toBlob(ok, 'image/jpeg', 0.94));
   }
 }

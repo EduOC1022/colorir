@@ -1,10 +1,10 @@
 // Service worker: deixa o app instalável e funcionando offline.
 //
 // - "casca" do app (HTML, CSS, JS, ícones, catálogos) é pré-baixada e servida do cache.
-// - os desenhos (pinturas baixadas e mandalas) ficam no IndexedDB, não passam por aqui.
+// - os desenhos (pinturas e mandalas) ficam no IndexedDB, não passam por aqui.
 //
 // Ao publicar uma mudança no app, aumente VERSAO para os usuários receberem a atualização.
-const VERSAO = 'v6';
+const VERSAO = 'v7';
 const CASCA = `colorir-casca-${VERSAO}`;
 
 const ARQUIVOS = [

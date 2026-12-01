@@ -11,8 +11,8 @@ const DY = [0, 1, 0, -1];
 //   pontos: x,y,x,y...   inicio[i]..inicio[i+1]: pontos do trecho i
 //   lados: [área à esquerda, área à direita] de cada trecho (0 = fora da imagem)
 //   pontas: [vértice inicial, vértice final] de cada trecho
-// `suavizar`: força da suavização; `cantos`: preserva cantos vivos (formas geométricas).
-export function tracar(rot, W, H, { suavizar = 16, cantos = false } = {}) {
+// `suavizar`: força da suavização.
+export function tracar(rot, W, H, suavizar) {
   // mapa com moldura de zeros, para não testar limites
   const PW = W + 2;
   const P = new Int32Array(PW * (H + 2));
@@ -53,7 +53,7 @@ export function tracar(rot, W, H, { suavizar = 16, cantos = false } = {}) {
     }
     pontas.push(v0, v);
     const fechado = v === v0 && !no[v0];
-    for (const c of simplificar(...suavizarTrecho(xs, ys, fechado, suavizar, cantos))) pontos.push(c);
+    for (const c of simplificar(...suavizarTrecho(xs, ys, fechado, suavizar))) pontos.push(c);
     inicio.push(pontos.length / 2);
   };
 
@@ -75,13 +75,12 @@ export function tracar(rot, W, H, { suavizar = 16, cantos = false } = {}) {
   };
 }
 
-// Tira os "degraus" dos pixels. As pontas (e os cantos vivos) ficam presas no lugar.
-function suavizarTrecho(xs, ys, fechado, forca, cantos) {
+// Tira os "degraus" dos pixels. As pontas ficam presas no lugar.
+function suavizarTrecho(xs, ys, fechado, forca) {
   const n = fechado ? xs.length - 1 : xs.length; // no fechado, o último repete o primeiro
   if (n < 4) return [xs, ys];
   const preso = new Uint8Array(n);
   if (!fechado) preso[0] = preso[n - 1] = 1;
-  if (cantos) marcarCantos(xs, ys, n, fechado, preso);
 
   const filtrar = (orig) => {
     // filtro gaussiano aplicado duas vezes (o segundo devolve o que o primeiro
@@ -110,29 +109,6 @@ function passarFiltro(v, preso, fechado, vezes) {
     [a, b] = [b, a];
   }
   return a;
-}
-
-// Canto vivo = ponto em que a direção muda bruscamente (e mais que nos vizinhos).
-function marcarCantos(xs, ys, n, fechado, preso) {
-  const BRACO = 10, MINIMO = 0.9; // pixels de cada lado; radianos (~52°)
-  const giro = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const k = fechado ? Math.min(BRACO, n >> 2) : Math.min(BRACO, i, n - 1 - i);
-    if (k < 5) continue;
-    const a = (i - k + n) % n, b = (i + k) % n;
-    const g = Math.atan2(ys[b] - ys[i], xs[b] - xs[i]) - Math.atan2(ys[i] - ys[a], xs[i] - xs[a]);
-    giro[i] = Math.abs(Math.atan2(Math.sin(g), Math.cos(g)));
-  }
-  for (let i = 0; i < n; i++) {
-    if (giro[i] < MINIMO) continue;
-    let maior = true;
-    for (let j = 1; j <= BRACO && maior; j++) {
-      const a = fechado ? (i - j + n) % n : Math.max(0, i - j);
-      const b = fechado ? (i + j) % n : Math.min(n - 1, i + j);
-      if (giro[a] > giro[i] || giro[b] > giro[i] || (a !== i && preso[a] && giro[a])) maior = false;
-    }
-    if (maior) preso[i] = 1;
-  }
 }
 
 // Douglas-Peucker: descarta pontos que não mudam a curva (menos trabalho ao desenhar).
