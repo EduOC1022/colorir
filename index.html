@@ -98,6 +98,17 @@
     </div>
   </section>
 
+  <!-- Prévia da imagem, antes de baixar -->
+  <dialog id="dlg-previa" class="dialogo previa" aria-labelledby="previa-titulo">
+    <h3 id="previa-titulo">Sua imagem vai ficar assim</h3>
+    <div class="previa-quadro"><img id="previa-img" alt="Prévia da imagem que será baixada" hidden></div>
+    <p id="previa-texto" class="suave" role="status"></p>
+    <form method="dialog" class="previa-botoes">
+      <button class="botao secundario">Cancelar</button>
+      <button id="previa-baixar" type="button" class="botao" disabled>⬇ Baixar</button>
+    </form>
+  </dialog>
+
   <!-- Favoritos cheios -->
   <dialog id="dlg-favoritos" class="dialogo">
     <h3>Favoritos cheios (30/30)</h3>

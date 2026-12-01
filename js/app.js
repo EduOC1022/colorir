@@ -559,34 +559,77 @@ function salvarBlob(blob, nome) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-$('baixar').onclick = async () => {
+// Mostra como o arquivo vai ficar; só baixa se a pessoa confirmar.
+// `gerar` devolve o Blob; enquanto ele não fica pronto, a janela avisa.
+async function previa(rec, gerar) {
+  const dlg = $('dlg-previa'), img = $('previa-img'), texto = $('previa-texto'), botao = $('previa-baixar');
+  if (dlg.open) return;
+  img.hidden = true;
+  img.removeAttribute('src');
+  botao.disabled = true;
+  texto.textContent = 'Preparando a imagem…';
+  let url = '';
+  const fechou = new Promise((ok) => dlg.addEventListener('close', ok, { once: true }));
+  let fechada = false;
+  fechou.then(() => {
+    fechada = true;
+    URL.revokeObjectURL(url);
+    img.removeAttribute('src');
+  });
+  dlg.showModal();
+  try {
+    const blob = await gerar();
+    if (fechada) return;
+    url = URL.createObjectURL(blob);
+    img.src = url;
+    await img.decode();
+    if (fechada) return;
+    img.hidden = false;
+    const kb = Math.ceil(blob.size / 1024);
+    const tamanho = kb < 1024 ? `${kb} KB` : `${(kb / 1024).toFixed(1).replace('.', ',')} MB`;
+    texto.textContent = `${img.naturalWidth} × ${img.naturalHeight} px · ${tamanho}` +
+      (rec.origem === 'livro' ? ' · o crédito no canto é exigido pela licença da mandala' : '');
+    botao.disabled = false;
+    botao.onclick = () => {
+      salvarBlob(blob, nomeArquivo(rec));
+      dlg.close();
+    };
+  } catch (err) {
+    if (fechada) return;
+    console.error(err);
+    texto.textContent = 'Não consegui preparar a imagem. Feche e tente de novo.';
+  }
+}
+
+const emPNG = (c) => new Promise((ok) => c.toBlob(ok, 'image/png'));
+
+$('baixar').onclick = () => {
   if (!pronto) return;
-  const nome = nomeArquivo(atual);
-  if (atual.modo === 'numeros') salvarBlob(await numeros.exportar(), nome);
-  else canvas.toBlob((b) => salvarBlob(b, nome), 'image/png');
+  previa(atual, () => (atual.modo === 'numeros' ? numeros.exportar() : emPNG(canvas)));
 };
 
-// Baixa um desenho que não está aberto: monta o estado dele numa tela invisível.
-async function baixarDesenho(rec) {
+// Desenho que não está aberto: monta o estado dele numa tela invisível.
+function baixarDesenho(rec) {
   if (atual?.id === rec.id) return $('baixar').click();
-  if (rec.modo === 'numeros') {
-    const m = new Numeros(null);
-    await m.carregar(rec);
+  return previa(rec, async () => {
+    if (rec.modo === 'numeros') {
+      const m = new Numeros(null);
+      await m.carregar(rec);
+      if (rec.estado) m.importarEstado(rec.estado);
+      const hd = await acervo.imagemHD(rec.id).catch(() => null);
+      if (hd) await m.usarHD(hd);
+      return m.exportar();
+    }
+    const c = document.createElement('canvas');
+    const m = new Pintura(c);
+    await m.carregar(fonteDe(rec));
     if (rec.estado) m.importarEstado(rec.estado);
-    const hd = await acervo.imagemHD(rec.id).catch(() => null);
-    if (hd) await m.usarHD(hd);
-    salvarBlob(await m.exportar(), nomeArquivo(rec));
-    return;
-  }
-  const c = document.createElement('canvas');
-  const m = new Pintura(c);
-  await m.carregar(fonteDe(rec));
-  if (rec.estado) m.importarEstado(rec.estado);
-  c.toBlob((b) => salvarBlob(b, nomeArquivo(rec)), 'image/png');
+    return emPNG(c);
+  });
 }
 
 document.addEventListener('keydown', (e) => {
-  if ($('tela-pintura').hidden || $('dlg-favoritos').open) return;
+  if ($('tela-pintura').hidden || document.querySelector('dialog[open]')) return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (atual?.modo === 'livre' && ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); livre.desfazer(); }
   else if (atual?.modo === 'livre' && ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); livre.refazer(); }

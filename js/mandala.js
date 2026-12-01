@@ -64,7 +64,7 @@ export function desenharArte(ctx, formas, lado, visivel = [0, 0, lado, lado]) {
 
 // Escreve a fonte no canto inferior direito (só na imagem baixada).
 export function escreverCredito(ctx, lado) {
-  const corpo = lado * 0.0175;
+  const corpo = lado * 0.012;
   ctx.save();
   ctx.font = `500 ${corpo}px system-ui, sans-serif`;
   ctx.textAlign = 'right';

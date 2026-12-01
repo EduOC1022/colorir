@@ -4,7 +4,7 @@
 // - os desenhos (pinturas e mandalas) ficam no IndexedDB, não passam por aqui.
 //
 // Ao publicar uma mudança no app, aumente VERSAO para os usuários receberem a atualização.
-const VERSAO = 'v8';
+const VERSAO = 'v9';
 const CASCA = `colorir-casca-${VERSAO}`;
 
 const ARQUIVOS = [

@@ -27,7 +27,7 @@ toque nas áreas com aquele número. Ao acertar, a área revela as cores origina
   licença [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br), coloridas
   para este app (as versões coloridas usam a mesma licença). A fonte aparece no canto inferior
   direito: nos cartões da galeria, numa etiqueta com links na tela do jogo (fora da folha) e
-  dentro da imagem baixada, que circula fora do app. **Não remova o crédito.**
+  dentro da imagem baixada, que circula fora do app (a prévia mostra antes de baixar). **Não remova o crédito.**
   Detalhes em [mandalas/LICENCA.md](mandalas/LICENCA.md).
 
 "✨ Mais desenhos" acrescenta um lote de **5** (3 pinturas + 2 mandalas, intercaladas; se
