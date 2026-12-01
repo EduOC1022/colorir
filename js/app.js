@@ -1,5 +1,6 @@
 import { Pintura } from './pintura.js';
 import { Numeros } from './numeros.js';
+import { SEG_ATUAL } from './numeros-gerador.js';
 import { Acervo, LIMITE_GUARDADOS, LIMITE_FAVORITOS } from './acervo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,6 +23,7 @@ const hexParaInt = (h) => parseInt(h.slice(1), 16);
 
 let acervo;
 let atual = null; // registro do desenho aberto
+let pronto = false; // o desenho aberto terminou de carregar (só aí pode salvar)
 let aba = 'pintar';
 let corLivre = '#f97316';
 let recentes = JSON.parse(localStorage.getItem('colorir:recentes') || '[]');
@@ -29,7 +31,7 @@ let recentes = JSON.parse(localStorage.getItem('colorir:recentes') || '[]');
 const canvas = $('tela');
 const sob = $('sobreposicao');
 const livre = new Pintura(canvas);
-const numeros = new Numeros(canvas, sob);
+const numeros = new Numeros(sob);
 const motor = () => (atual?.modo === 'numeros' ? numeros : livre);
 
 /* ---------------- Imagens dos registros ---------------- */
@@ -42,6 +44,11 @@ function urlDe(rec, campo) {
   const k = `${rec.id}:${campo}`;
   if (!urls.has(k)) urls.set(k, URL.createObjectURL(blob));
   return urls.get(k);
+}
+function esquecerUrl(rec, campo) {
+  const k = `${rec.id}:${campo}`;
+  URL.revokeObjectURL(urls.get(k));
+  urls.delete(k);
 }
 const fonteDe = (rec) => urlDe(rec, 'imagem');
 
@@ -266,6 +273,8 @@ async function rotear() {
 function mostrarGaleria() {
   salvarAgora();
   atual = null;
+  pronto = false;
+  $('carregando').hidden = $('carregando-hd').hidden = true;
   $('tela-pintura').hidden = true;
   $('tela-galeria').hidden = false;
   document.title = 'Colorir';
@@ -276,6 +285,7 @@ async function abrir(rec) {
   if (atual && atual.id === rec.id) return;
   salvarAgora();
   atual = rec;
+  pronto = false;
   const tela = $('tela-pintura');
   tela.classList.toggle('modo-numeros', rec.modo === 'numeros');
   tela.classList.toggle('modo-livre', rec.modo === 'livre');
@@ -290,22 +300,48 @@ async function abrir(rec) {
   atualizarEstrela();
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
   try {
-    if (rec.modo === 'numeros') await numeros.carregar(fonteDe(rec), { cores: rec.cores, minimo: rec.minimo });
+    const atualizar = acervo.podeAtualizarDivisao(rec);
+    if (rec.modo === 'numeros') await numeros.carregar(atualizar ? { ...rec, seg: SEG_ATUAL } : rec);
     else await livre.carregar(fonteDe(rec));
     if (atual !== rec) return; // saiu durante o carregamento
+    if (atualizar) {
+      const contorno = await acervo.atualizarDivisao(rec.id, numeros);
+      if (atual !== rec) return;
+      Object.assign(rec, { seg: SEG_ATUAL, contorno });
+      esquecerUrl(rec, 'contorno');
+    }
     if (rec.estado) motor().importarEstado(rec.estado);
+    pronto = true;
   } catch (err) {
     console.error(err);
+    if (atual !== rec) return;
     aviso('Não consegui abrir esse desenho.');
     location.hash = '';
     return;
   } finally {
-    $('carregando').hidden = true;
+    if (atual === rec || !atual) $('carregando').hidden = true;
   }
   if (rec.modo === 'numeros') montarPaletaNumerada();
   else montarPaletaLivre();
   ajustarZoom();
   atualizarBotoes();
+  if (rec.modo === 'numeros') carregarHD(rec);
+}
+
+// Busca a imagem em alta resolução sem travar o jogo: dá para pintar enquanto ela chega.
+async function carregarHD(rec) {
+  const selo = $('carregando-hd');
+  // só mostra o aviso se demorar (a que já está guardada abre na hora)
+  const timer = setTimeout(() => { if (atual === rec) selo.hidden = false; }, 300);
+  try {
+    const blob = await acervo.imagemHD(rec.id);
+    if (blob && atual === rec && (await numeros.usarHD(blob))) agendarDesenho();
+  } catch (err) {
+    console.warn('Imagem HD indisponível; usando a normal', err);
+  } finally {
+    clearTimeout(timer);
+    if (atual === rec || !atual) selo.hidden = true;
+  }
 }
 
 $('voltar').onclick = () => {
@@ -324,7 +360,7 @@ livre.aoMudar = numeros.aoMudar = () => {
 
 function salvarAgora(pctForcado) {
   clearTimeout(timerSalvar);
-  if (!atual) return;
+  if (!atual || !pronto) return;
   const m = motor();
   if (!m.rot) return;
   let estado, pct;
@@ -348,6 +384,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) salva
 
 // Miniatura pequena do estado atual, para a galeria.
 function fazerRetrato() {
+  if (atual.modo === 'numeros') return numeros.renderizar(400).toDataURL('image/webp', 0.8);
   const esc = 240 / Math.max(canvas.width, canvas.height);
   const c = document.createElement('canvas');
   c.width = Math.round(canvas.width * esc);
@@ -405,7 +442,7 @@ function selecionarNumero(i, forcar) {
   numeros.selecionar(i);
   for (const b of $('cores').children) b.setAttribute('aria-pressed', String(b.dataset.i == i));
   $('cores').children[i]?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
-  agendarNumeros();
+  agendarDesenho();
 }
 
 numeros.aoAcertar = (cor) => {
@@ -494,14 +531,15 @@ $('limpar').onclick = () => {
   if (atual?.modo === 'numeros') {
     numeros.reiniciar();
     montarPaletaNumerada();
-    agendarNumeros();
+    agendarDesenho();
   } else {
     livre.limpar();
     salvarAgora(0);
   }
 };
 
-const nomeArquivo = (rec) => `${(rec?.titulo || 'desenho').replace(/[^\p{L}\p{N}-]+/gu, '-')}.png`;
+const nomeArquivo = (rec) =>
+  `${(rec?.titulo || 'desenho').replace(/[^\p{L}\p{N}-]+/gu, '-')}.${rec?.modo === 'numeros' ? 'jpg' : 'png'}`;
 
 function salvarBlob(blob, nome) {
   const a = document.createElement('a');
@@ -511,15 +549,28 @@ function salvarBlob(blob, nome) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-$('baixar').onclick = () => canvas.toBlob((b) => salvarBlob(b, nomeArquivo(atual)), 'image/png');
+$('baixar').onclick = async () => {
+  if (!pronto) return;
+  const nome = nomeArquivo(atual);
+  if (atual.modo === 'numeros') salvarBlob(await numeros.exportar(), nome);
+  else canvas.toBlob((b) => salvarBlob(b, nome), 'image/png');
+};
 
 // Baixa um desenho que não está aberto: monta o estado dele numa tela invisível.
 async function baixarDesenho(rec) {
   if (atual?.id === rec.id) return $('baixar').click();
+  if (rec.modo === 'numeros') {
+    const m = new Numeros(null);
+    await m.carregar(rec);
+    if (rec.estado) m.importarEstado(rec.estado);
+    const hd = await acervo.imagemHD(rec.id).catch(() => null);
+    if (hd) await m.usarHD(hd);
+    salvarBlob(await m.exportar(), nomeArquivo(rec));
+    return;
+  }
   const c = document.createElement('canvas');
-  const m = rec.modo === 'numeros' ? new Numeros(c, document.createElement('canvas')) : new Pintura(c);
-  if (rec.modo === 'numeros') await m.carregar(fonteDe(rec), { cores: rec.cores, minimo: rec.minimo });
-  else await m.carregar(fonteDe(rec));
+  const m = new Pintura(c);
+  await m.carregar(fonteDe(rec));
   if (rec.estado) m.importarEstado(rec.estado);
   c.toBlob((b) => salvarBlob(b, nomeArquivo(rec)), 'image/png');
 }
@@ -591,19 +642,19 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------------- Zoom e arrastar ---------------- */
-// O canvas fica no tamanho real da imagem; a visualização usa transform CSS.
-// Os números são desenhados numa camada separada, no tamanho da tela.
+// Por números: tudo é redesenhado na resolução da tela a cada mudança (nítido em
+// qualquer zoom). Pintura livre: o canvas tem o tamanho da imagem e usa transform CSS.
 
 const visor = $('visor');
 const vista = { s: 1, x: 0, y: 0, min: 0.1, max: 8 };
 let quadro = 0;
 
-function agendarNumeros() {
+function agendarDesenho() {
   if (quadro || atual?.modo !== 'numeros') return;
   quadro = requestAnimationFrame(() => {
     quadro = 0;
-    const animando = numeros.desenharNumeros(vista, devicePixelRatio || 1);
-    if (animando) agendarNumeros();
+    const animando = numeros.desenhar(vista, devicePixelRatio || 1);
+    if (animando) agendarDesenho();
   });
 }
 
@@ -613,7 +664,7 @@ function limparSobreposicao() {
 
 function aplicarVista() {
   canvas.style.transform = `translate(${vista.x}px, ${vista.y}px) scale(${vista.s})`;
-  agendarNumeros();
+  agendarDesenho();
 }
 
 function ajustarZoom() {
@@ -627,7 +678,7 @@ function ajustarZoom() {
   const s = Math.min((r.width - margem * 2) / m.W, (r.height - margem * 2) / m.H);
   vista.s = s;
   vista.min = s * 0.5;
-  vista.max = Math.max(8, s * 20);
+  vista.max = Math.max(8400 / Math.max(m.W, m.H), s * 12);
   vista.x = (r.width - m.W * s) / 2;
   vista.y = (r.height - m.H * s) / 2;
   aplicarVista();
@@ -698,13 +749,14 @@ visor.addEventListener('pointermove', (e) => {
 
 function tocar(clientX, clientY) {
   const m = motor();
-  const r = canvas.getBoundingClientRect();
-  const x = ((clientX - r.left) / r.width) * m.W;
-  const y = ((clientY - r.top) / r.height) * m.H;
+  if (!pronto) return;
+  const r = visor.getBoundingClientRect();
+  const x = (clientX - r.left - vista.x) / vista.s;
+  const y = (clientY - r.top - vista.y) / vista.s;
   if (x < 0 || y < 0 || x >= m.W || y >= m.H) return;
   if (atual.modo === 'numeros') {
     const res = numeros.tocar(x, y);
-    if (res === 'certo') agendarNumeros();
+    if (res === 'certo') agendarDesenho();
     else if (res === 'errado') {
       navigator.vibrate?.(40);
       const bt = $('cores').children[numeros.selecionada];

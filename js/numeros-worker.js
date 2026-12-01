@@ -1,8 +1,17 @@
-// Web Worker: roda o gerador fora da thread principal para não travar a tela.
-import { gerar } from './numeros-gerador.js';
+// Web Worker: divide o desenho em áreas e traça as linhas, sem travar a tela.
+import { gerar, gerarDeFormas } from './numeros-gerador.js';
+import { tracar } from './contornos.js';
 
 self.onmessage = (e) => {
-  const { px, W, H, cores, minimo } = e.data;
-  const r = gerar(px, W, H, cores, minimo);
-  self.postMessage(r, [r.rot.buffer, r.corDaRegiao.buffer, r.caixas.buffer, r.rotulos.buffer, r.borda.buffer]);
+  const { px, W, H, cores, minimo, versao, formas } = e.data;
+  const r = formas
+    ? gerarDeFormas(px, W, H, formas.corDaForma, formas.paleta)
+    : gerar(px, W, H, cores, minimo, versao);
+  // formas geométricas: alisa mais, mas mantém os cantos vivos
+  r.trechos = tracar(r.rot, W, H, formas ? { suavizar: 40, cantos: true } : { suavizar: 20 });
+  const t = r.trechos;
+  self.postMessage(r, [
+    r.rot.buffer, r.corDaRegiao.buffer, r.rotulos.buffer,
+    t.pontos.buffer, t.inicio.buffer, t.lados.buffer, t.pontas.buffer,
+  ]);
 };

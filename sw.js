@@ -4,7 +4,7 @@
 // - os desenhos (pinturas baixadas e mandalas) ficam no IndexedDB, não passam por aqui.
 //
 // Ao publicar uma mudança no app, aumente VERSAO para os usuários receberem a atualização.
-const VERSAO = 'v5';
+const VERSAO = 'v6';
 const CASCA = `colorir-casca-${VERSAO}`;
 
 const ARQUIVOS = [
@@ -16,6 +16,9 @@ const ARQUIVOS = [
   'js/acervo.js',
   'js/bd.js',
   'js/fontes.js',
+  'js/mandala.js',
+  'js/analise.js',
+  'js/contornos.js',
   'js/numeros.js',
   'js/numeros-gerador.js',
   'js/numeros-worker.js',
@@ -29,7 +32,9 @@ const ARQUIVOS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CASCA).then((c) => c.addAll(ARQUIVOS)));
+  // 'reload' ignora o cache HTTP: sem isso, a nova versão poderia ser instalada
+  // misturada com arquivos antigos (o GitHub Pages os mantém em cache por 10 min)
+  e.waitUntil(caches.open(CASCA).then((c) => c.addAll(ARQUIVOS.map((a) => new Request(a, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', (e) => {

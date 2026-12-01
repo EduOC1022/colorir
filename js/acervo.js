@@ -9,12 +9,14 @@
 // - Desenhos pintados que NÃO são favoritos saem do acervo ao pedir mais desenhos.
 
 import { bd } from './bd.js';
-import { baixarPintura, gerarMandala, gerarContorno } from './fontes.js';
+import { baixarPintura, baixarPinturaHD, gerarMandala, gerarContorno, desenharContorno } from './fontes.js';
+import { SEG_ATUAL } from './numeros-gerador.js';
 
 export const LOTE = 5;
 export const PINTURAS_POR_LOTE = 3; // o resto do lote (2) são mandalas
 export const LIMITE_GUARDADOS = 100;
 export const LIMITE_FAVORITOS = 30;
+const LIMITE_HD = 15; // quantas pinturas em alta resolução ficam guardadas (as últimas abertas)
 const ESQUEMA = 2; // ao mudar, o acervo antigo do usuário é apagado (reset)
 
 const pintado = (r) => r.pct >= 100;
@@ -164,9 +166,9 @@ export class Acervo {
         imagem = m.blob;
         mudancas = { titulo: m.titulo, cores: m.cores };
       }
-      const cores = mudancas.cores || rec.cores;
-      const contorno = await gerarContorno(imagem, cores);
-      await bd.atualizar(id, { ...mudancas, imagem, contorno, hash: await resumo(imagem), status: 'pronto' });
+      Object.assign(mudancas, { imagem, seg: SEG_ATUAL });
+      const contorno = await gerarContorno({ ...rec, ...mudancas });
+      await bd.atualizar(id, { ...mudancas, contorno, hash: await resumo(imagem), status: 'pronto' });
     } catch (err) {
       console.warn('Falha ao preparar', id, err);
       const falhas = (rec.falhas || 0) + 1;
@@ -198,6 +200,45 @@ export class Acervo {
     await bd.atualizar(id, { favorito: false });
   }
 
+  // Desenho ainda não começado passa a usar a divisão em áreas mais nova.
+  // Os já começados ficam na antiga, senão o progresso salvo se perderia.
+  podeAtualizarDivisao(rec) {
+    return rec.modo === 'numeros' && !rec.estado && !rec.pct && rec.seg !== SEG_ATUAL;
+  }
+
+  // Grava a nova divisão e a miniatura correspondente. Devolve a miniatura.
+  async atualizarDivisao(id, { W, H, trechos }) {
+    const contorno = await desenharContorno(W, H, trechos);
+    await bd.atualizar(id, { seg: SEG_ATUAL, contorno });
+    return contorno;
+  }
+
+  // Imagem em alta resolução do desenho (Blob), ou null se não houver.
+  // A da pintura é baixada na primeira vez que ela é aberta e fica guardada.
+  async imagemHD(id) {
+    const rec = await bd.obter(id);
+    if (rec?.origem === 'arquivo') return rec.imagem;
+    if (rec?.origem !== 'pintura' || rec.semHD) return null;
+    if (rec.imagemHD) {
+      await bd.atualizar(id, { hdEm: Date.now() });
+      return rec.imagemHD;
+    }
+    if (!navigator.onLine) return null;
+    const imagemHD = await baixarPinturaHD(rec.arquivo);
+    if (!imagemHD) {
+      await bd.atualizar(id, { semHD: true });
+      return null;
+    }
+    try {
+      await bd.atualizar(id, { imagemHD, hdEm: Date.now() });
+      const guardadas = (await bd.todos()).filter((r) => r.imagemHD).sort((a, b) => b.hdEm - a.hdEm);
+      for (const r of guardadas.slice(LIMITE_HD)) await bd.atualizar(r.id, { imagemHD: null });
+    } catch (err) {
+      console.warn('Sem espaço para guardar a imagem HD', err); // usa só desta vez
+    }
+    return imagemHD;
+  }
+
   async salvarProgresso(id, { estado, pct, retrato }) {
     await bd.atualizar(id, { estado, pct, retrato, pintadoEm: Date.now() });
   }
@@ -209,10 +250,10 @@ export class Acervo {
     const existente = (await bd.todos()).find((r) => r.hash === hash);
     if (existente) return existente;
     const rec = {
-      id: `arq:${Date.now()}`, origem: 'arquivo', modo, titulo, imagem: blob, hash, cores: 16,
+      id: `arq:${Date.now()}`, origem: 'arquivo', modo, titulo, imagem: blob, hash, cores: 16, seg: SEG_ATUAL,
       status: 'pronto', favorito: false, pct: 0, criado: Date.now(),
     };
-    if (modo === 'numeros') rec.contorno = await gerarContorno(blob, 16).catch(() => null);
+    if (modo === 'numeros') rec.contorno = await gerarContorno(rec).catch(() => null);
     await bd.salvar(rec);
     return rec;
   }

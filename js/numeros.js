@@ -1,114 +1,111 @@
 // Jogo de colorir por números.
-// A imagem colorida é dividida em áreas (no worker). Cada área mostra um número;
-// quando o jogador toca com a cor certa, a área revela os pixels originais.
+// O desenho é dividido em áreas (analise.js). Cada área mostra um número; quando o
+// jogador toca com a cor certa, a área revela a imagem original.
+//
+// Tudo é desenhado direto na resolução da tela, a cada mudança de zoom:
+//   1. a imagem colorida (mandalas: como vetor; pinturas: em alta resolução)
+//   2. por cima, as áreas que faltam, em branco (ou quadriculadas, se forem da cor escolhida)
+//   3. as linhas e os números
+// Por isso linhas e números ficam nítidos em qualquer zoom.
 
-const TAM = 1400; // lado maior de trabalho (boa resolução para as pinturas)
-const COR_LINHA = [110, 110, 110];
-const COR_DESTAQUE = [200, 200, 200];
-const COR_DESTAQUE2 = [225, 225, 225];
+import { analisar } from './analise.js';
+import { linhasDosTrechos, formasDasAreas, caixasDosTrechos, caixasDasAreas } from './contornos.js';
+
+const COR_LINHA = '#3d3d3d';
+const LADO_HD = 3200; // maior lado da imagem em alta resolução e da imagem baixada
 
 export class Numeros {
-  constructor(canvas, sobreposicao) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
-    this.sob = sobreposicao; // canvas dos números, no tamanho da tela
-    this.sctx = sobreposicao.getContext('2d');
+  constructor(tela) {
+    this.tela = tela; // canvas do tamanho da área visível (só no jogo aberto)
+    this.ctx = tela?.getContext('2d');
     this.selecionada = 0;
     this.aoMudar = () => {};
     this.aoAcertar = () => {};
     this.dica = null;
+    this.pedido = 0;
   }
 
-  async carregar(src, { cores = 16, minimo } = {}) {
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = src;
-    await img.decode();
-    const w0 = img.naturalWidth || TAM, h0 = img.naturalHeight || TAM;
-    const esc = TAM / Math.max(w0, h0);
-    const W = Math.round(w0 * esc), H = Math.round(h0 * esc);
-
-    const tmp = new OffscreenCanvas(W, H);
-    const t = tmp.getContext('2d', { willReadFrequently: true });
-    t.fillStyle = '#fff';
-    t.fillRect(0, 0, W, H);
-    t.imageSmoothingQuality = 'high';
-    t.drawImage(img, 0, 0, W, H);
-    const original = t.getImageData(0, 0, W, H).data;
-
-    const dados = await new Promise((ok, falha) => {
-      const w = new Worker(new URL('./numeros-worker.js', import.meta.url), { type: 'module' });
-      w.onmessage = (e) => { ok(e.data); w.terminate(); };
-      w.onerror = (e) => { falha(e); w.terminate(); };
-      const px = original.slice();
-      w.postMessage({ px, W, H, cores, minimo }, [px.buffer]);
-    });
-
-    Object.assign(this, dados, { W, H, original });
+  // Devolve false se outro desenho foi aberto enquanto este carregava.
+  async carregar(rec) {
+    const pedido = ++this.pedido;
+    this.rot = null; // nada para desenhar ou salvar enquanto carrega
+    this.dica = null;
+    this._trocarHD(null);
+    this.base?.close();
+    this.base = null;
+    const dados = await analisar(rec);
+    if (pedido !== this.pedido) {
+      dados.base?.close();
+      return false;
+    }
+    Object.assign(this, dados);
+    this.linhas = linhasDosTrechos(this.trechos);
+    this.formas = formasDasAreas(this.trechos, this.total);
+    this.caixasLinhas = caixasDosTrechos(this.trechos);
+    this.caixasAreas = caixasDasAreas(this.trechos, this.caixasLinhas, this.total);
     this.feitas = new Uint8Array(this.total + 1);
-    // quantas áreas faltam por cor
-    this.faltam = new Int32Array(this.paleta.length);
-    for (let r = 1; r <= this.total; r++) this.faltam[this.corDaRegiao[r]]++;
-    // áreas de cada cor (para redesenhar destaque rápido)
     this.porCor = this.paleta.map(() => []);
     for (let r = 1; r <= this.total; r++) this.porCor[this.corDaRegiao[r]].push(r);
-
-    this.canvas.width = W;
-    this.canvas.height = H;
-    this.saida = this.ctx.createImageData(W, H);
+    this.faltam = Int32Array.from(this.porCor, (l) => l.length);
     this.selecionada = 0;
-    this._redesenhar(0, 0, W - 1, H - 1, 0);
+    this._refazerCaminhos();
+    return true;
   }
 
-  _pixel(p, r, d) {
-    const j = p * 4;
-    let c;
-    if (this.feitas[r]) {
-      d[j] = this.original[j]; d[j + 1] = this.original[j + 1]; d[j + 2] = this.original[j + 2];
-      d[j + 3] = 255;
-      return;
+  // Troca a imagem por uma em alta resolução (mesmo enquadramento).
+  async usarHD(blob) {
+    const pedido = this.pedido;
+    let bmp = await createImageBitmap(blob);
+    const maior = Math.max(bmp.width, bmp.height);
+    if (maior > LADO_HD) {
+      const menor = await createImageBitmap(bmp, {
+        resizeWidth: Math.round((bmp.width * LADO_HD) / maior),
+        resizeHeight: Math.round((bmp.height * LADO_HD) / maior),
+        resizeQuality: 'high',
+      });
+      bmp.close();
+      bmp = menor;
     }
-    if (this.borda[p]) c = COR_LINHA;
-    else if (this.corDaRegiao[r] === this.selecionada) {
-      // padrão quadriculado leve, como nos apps do gênero
-      const x = p % this.W, y = (p - x) / this.W;
-      c = ((x >> 2) + (y >> 2)) & 1 ? COR_DESTAQUE : COR_DESTAQUE2;
-    } else c = null;
-    if (c) { d[j] = c[0]; d[j + 1] = c[1]; d[j + 2] = c[2]; }
-    else { d[j] = d[j + 1] = d[j + 2] = 255; }
-    d[j + 3] = 255;
-  }
-
-  // Redesenha o retângulo; se `so` > 0, só os pixels da região `so`.
-  _redesenhar(x0, y0, x1, y1, so) {
-    const { W, rot } = this;
-    const d = this.saida.data;
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0, p = y * W + x0; x <= x1; x++, p++) {
-        const r = rot[p];
-        if (so && r !== so) continue;
-        this._pixel(p, r, d);
-      }
+    const mesmaProporcao = this.W && Math.abs(bmp.width / bmp.height / (this.W / this.H) - 1) < 0.01;
+    if (pedido !== this.pedido || !this.rot || !mesmaProporcao || bmp.width <= this.W) {
+      bmp.close();
+      return false;
     }
-    this.ctx.putImageData(this.saida, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    this._trocarHD(bmp);
+    return true;
   }
 
-  _redesenharRegiao(r) {
-    const k = r * 4, c = this.caixas;
-    this._redesenhar(c[k], c[k + 1], c[k + 2], c[k + 3], r);
+  _trocarHD(bmp) {
+    this.hd?.close();
+    this.hd = bmp;
+  }
+
+  // Junta num caminho só, por cor, as áreas que faltam; e as linhas em volta delas.
+  _refazerCaminhos(soCor = -1) {
+    if (soCor < 0) this.brancos = [];
+    this.porCor.forEach((lista, cor) => {
+      if (soCor >= 0 && cor !== soCor) return;
+      const p = new Path2D();
+      for (const r of lista) if (!this.feitas[r]) p.addPath(this.formas[r]);
+      this.brancos[cor] = p;
+    });
+    this.contorno = new Path2D();
+    this.linhas.forEach((l, t) => { if (this._linhaVisivel(t)) this.contorno.addPath(l); });
+  }
+
+  // A linha aparece enquanto faltar pintar a área de algum dos lados.
+  _linhaVisivel(t) {
+    const a = this.trechos.lados[t * 2], b = this.trechos.lados[t * 2 + 1];
+    return (a && !this.feitas[a]) || (b && !this.feitas[b]);
   }
 
   selecionar(cor) {
-    if (cor === this.selecionada) return;
-    const antiga = this.selecionada;
     this.selecionada = cor;
-    for (const r of this.porCor[antiga]) if (!this.feitas[r]) this._redesenharRegiao(r);
-    for (const r of this.porCor[cor]) if (!this.feitas[r]) this._redesenharRegiao(r);
   }
 
   regiaoEm(x, y) {
     x = Math.floor(x); y = Math.floor(y);
-    if (x < 0 || y < 0 || x >= this.W || y >= this.H) return 0;
+    if (!this.rot || x < 0 || y < 0 || x >= this.W || y >= this.H) return 0;
     return this.rot[y * this.W + x];
   }
 
@@ -116,18 +113,15 @@ export class Numeros {
   tocar(x, y) {
     const r = this.regiaoEm(x, y);
     if (!r || this.feitas[r]) return null;
-    if (this.corDaRegiao[r] !== this.selecionada) return 'errado';
-    this._marcar(r);
-    this.aoMudar();
-    this.aoAcertar(this.corDaRegiao[r]);
-    return 'certo';
-  }
-
-  _marcar(r) {
+    const cor = this.corDaRegiao[r];
+    if (cor !== this.selecionada) return 'errado';
     this.feitas[r] = 1;
-    this.faltam[this.corDaRegiao[r]]--;
-    this._redesenharRegiao(r);
-    if (this.dica && this.dica.r === r) this.dica = null;
+    this.faltam[cor]--;
+    if (this.dica?.r === r) this.dica = null;
+    this._refazerCaminhos(cor);
+    this.aoMudar();
+    this.aoAcertar(cor);
+    return 'certo';
   }
 
   get completo() {
@@ -160,9 +154,8 @@ export class Numeros {
 
   reiniciar() {
     this.feitas.fill(0);
-    this.faltam.fill(0);
-    for (let r = 1; r <= this.total; r++) this.faltam[this.corDaRegiao[r]]++;
-    this._redesenhar(0, 0, this.W - 1, this.H - 1, 0);
+    this.faltam = Int32Array.from(this.porCor, (l) => l.length);
+    this._refazerCaminhos();
     this.aoMudar();
   }
 
@@ -184,27 +177,107 @@ export class Numeros {
         this.faltam[this.corDaRegiao[r]]--;
       }
     }
-    this._redesenhar(0, 0, this.W - 1, this.H - 1, 0);
+    this._refazerCaminhos();
     return true;
   }
 
-  // Desenha os números na sobreposição, já no espaço da tela.
-  // Só desenha os visíveis e grandes o bastante para ler — com zoom aparecem mais.
-  desenharNumeros(vista, dpr) {
-    const { sob, sctx: c } = this;
+  /* ---------------- Desenho ---------------- */
+
+  // Desenha imagem, áreas e linhas. O ctx já deve estar em coordenadas do desenho;
+  // `escala` = quantos pixels reais cada unidade ocupa; `visivel` = [x0, y0, x1, y1].
+  _cena(c, escala, espessura, destacar, visivel = [0, 0, this.W, this.H]) {
+    const { W, H } = this;
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, W, H);
+    c.fillStyle = '#fff';
+    c.fill();
+    c.clip();
+    if (this.feitas.includes(1)) {
+      if (this.pintar) this.pintar(c, W);
+      else {
+        // reduzida, a versão normal basta (e é mais leve); ampliada, usa a HD
+        const img = this.hd && escala * W > this.base.width ? this.hd : this.base;
+        c.imageSmoothingQuality = 'high';
+        c.drawImage(img, 0, 0, W, H);
+      }
+    }
+    // com zoom, desenha só o que está na tela (bem mais leve); sem zoom, tudo de uma vez
+    const [x0, y0, x1, y1] = visivel;
+    const perto = (x1 - x0) * (y1 - y0) < W * H * 0.5;
+    const naTela = (cx, i) =>
+      cx[i * 4] <= x1 && cx[i * 4 + 2] >= x0 && cx[i * 4 + 1] <= y1 && cx[i * 4 + 3] >= y0;
+    this.brancos.forEach((todas, cor) => {
+      if (!this.faltam[cor]) return;
+      let forma = todas;
+      if (perto) {
+        forma = new Path2D();
+        for (const r of this.porCor[cor]) {
+          if (!this.feitas[r] && naTela(this.caixasAreas, r)) forma.addPath(this.formas[r]);
+        }
+      }
+      c.fillStyle = '#fff';
+      if (destacar && cor === this.selecionada) {
+        const padrao = this._quadriculado(c);
+        padrao.setTransform(new DOMMatrix().scale(1 / escala));
+        c.fillStyle = padrao;
+      }
+      c.fill(forma, 'evenodd');
+    });
+    c.lineWidth = espessura / escala;
+    c.lineJoin = c.lineCap = 'round';
+    c.strokeStyle = COR_LINHA;
+    if (perto) {
+      this.linhas.forEach((l, t) => {
+        if (naTela(this.caixasLinhas, t) && this._linhaVisivel(t)) c.stroke(l);
+      });
+    } else c.stroke(this.contorno);
+    c.restore();
+  }
+
+  // Padrão da cor escolhida: quadradinhos de tamanho fixo na tela, em qualquer zoom.
+  _quadriculado(c) {
+    if (!this.padrao) {
+      const q = new OffscreenCanvas(12, 12);
+      const t = q.getContext('2d');
+      t.fillStyle = '#e1e1e1';
+      t.fillRect(0, 0, 12, 12);
+      t.fillStyle = '#c8c8c8';
+      t.fillRect(0, 0, 6, 6);
+      t.fillRect(6, 6, 6, 6);
+      this.padrao = c.createPattern(q, 'repeat');
+    }
+    return this.padrao;
+  }
+
+  // Redesenha a tela do jogo. Devolve true se precisa de outro quadro (animação da dica).
+  desenhar(vista, dpr) {
+    const { tela, ctx: c } = this;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, tela.width, tela.height);
+    if (!this.rot) return false;
+    const { s, x: vx, y: vy } = vista;
+    const escala = s * dpr;
+    c.setTransform(escala, 0, 0, escala, vx * dpr, vy * dpr);
+    // linha um pouco mais grossa conforme o zoom, sem nunca sumir nem pesar
+    this._cena(c, escala, Math.min(2.4, Math.max(1.1, 0.9 + s * 0.35)) * dpr, true, [
+      Math.max(0, -vx / s - 4), Math.max(0, -vy / s - 4),
+      Math.min(this.W, (tela.width / dpr - vx) / s + 4), Math.min(this.H, (tela.height / dpr - vy) / s + 4),
+    ]);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, sob.width, sob.height);
-    if (!this.rot) return;
-    const larg = sob.width / dpr, alt = sob.height / dpr;
+    this._numeros(c, vista, tela.width / dpr, tela.height / dpr);
+    return this._anelDaDica(c, vista);
+  }
+
+  // Só os números visíveis e grandes o bastante para ler — com zoom aparecem mais.
+  _numeros(c, { s, x: vx, y: vy }, larg, alt) {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    const { s, x: vx, y: vy } = vista;
     let fonteAtual = '';
     for (let r = 1; r <= this.total; r++) {
       if (this.feitas[r]) continue;
       const k = r * 3;
-      const raioTela = this.rotulos[k + 2] * s;
-      const tam = Math.min(raioTela * 1.15, 30);
+      const tam = Math.min(this.rotulos[k + 2] * s * 1.15, 30);
       if (tam < 7) continue;
       const x = this.rotulos[k] * s + vx, y = this.rotulos[k + 1] * s + vy;
       if (x < -30 || y < -30 || x > larg + 30 || y > alt + 30) continue;
@@ -214,21 +287,39 @@ export class Numeros {
       c.fillStyle = sel ? '#222' : '#777';
       c.fillText(String(this.corDaRegiao[r] + 1), x, y);
     }
-    // anel pulsante da dica
-    if (this.dica) {
-      const t = (performance.now() - this.dica.t) / 1000;
-      if (t > 2.5) this.dica = null;
-      else {
-        const x = this.dica.x * s + vx, y = this.dica.y * s + vy;
-        const raio = 18 + 14 * Math.abs(Math.sin(t * 4));
-        c.lineWidth = 4;
-        c.strokeStyle = 'rgba(249,115,22,.9)';
-        c.beginPath();
-        c.arc(x, y, raio, 0, Math.PI * 2);
-        c.stroke();
-        return true; // pede outro quadro de animação
-      }
+  }
+
+  _anelDaDica(c, { s, x: vx, y: vy }) {
+    if (!this.dica) return false;
+    const t = (performance.now() - this.dica.t) / 1000;
+    if (t > 2.5) {
+      this.dica = null;
+      return true; // mais um quadro, para apagar o anel
     }
-    return false;
+    c.lineWidth = 4;
+    c.strokeStyle = 'rgba(249,115,22,.9)';
+    c.beginPath();
+    c.arc(this.dica.x * s + vx, this.dica.y * s + vy, 18 + 14 * Math.abs(Math.sin(t * 4)), 0, Math.PI * 2);
+    c.stroke();
+    return true;
+  }
+
+  // Desenha o estado atual num canvas novo, sem números nem destaque.
+  // `lado` = tamanho do lado maior.
+  renderizar(lado) {
+    const escala = lado / Math.max(this.W, this.H);
+    const c = document.createElement('canvas');
+    c.width = Math.round(this.W * escala);
+    c.height = Math.round(this.H * escala);
+    const ctx = c.getContext('2d');
+    ctx.scale(escala, escala);
+    this._cena(ctx, escala, Math.max(0.7, lado / 1100), false);
+    return c;
+  }
+
+  // Imagem para baixar, na melhor resolução disponível.
+  exportar() {
+    const lado = this.pintar ? LADO_HD : this.hd ? Math.max(this.hd.width, this.hd.height) : Math.max(this.W, this.H);
+    return new Promise((ok) => this.renderizar(lado).toBlob(ok, 'image/jpeg', 0.94));
   }
 }

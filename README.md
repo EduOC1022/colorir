@@ -54,11 +54,29 @@ ou seja, ~3,7 min para um lote de 5. As pinturas do Commons levam 0,5–2 s cada
 ## Por dentro
 
 - `js/acervo.js`: lotes, limites, favoritos e preparo dos desenhos; `js/bd.js`: IndexedDB
-- `js/fontes.js`: download das pinturas, gerador de mandalas e miniatura de contorno
-- `js/numeros-gerador.js` (num Web Worker, ~0,5–0,8 s por imagem): k-means reduz a imagem a
-  K cores, filtro de maioria, fusão de áreas pequenas/finas e transformada de distância para
-  posicionar os números. Determinístico: a mesma imagem sempre gera as mesmas áreas.
-- `js/numeros.js`: o jogo; `js/pintura.js`: pintura livre (para desenhos preto e branco enviados)
+- `js/fontes.js`: download das pinturas (normal e HD) e miniatura sem cor
+- `js/mandala.js`: mandalas como formas vetoriais
+- `js/analise.js` + `js/numeros-worker.js`: preparam o desenho num Web Worker
+- `js/numeros-gerador.js`: divide em áreas.
+  - Pinturas: k-means reduz a K cores, filtros de maioria alisam as bordas e áreas pequenas
+    ou finas são fundidas.
+  - Mandalas: cada forma é pintada com uma cor-código num mapa de 2000 px, então as áreas
+    seguem o desenho exato, sem depender da análise da imagem.
+- `js/contornos.js`: transforma as divisões em linhas vetoriais. Cada fronteira é traçada uma
+  vez só e usada pelas duas áreas vizinhas (sem linha dupla nem fresta).
+- `js/numeros.js`: o jogo. Redesenha tudo na resolução da tela a cada zoom (só o que está
+  visível), por isso linhas e números ficam sempre nítidos.
+- `js/pintura.js`: pintura livre (para desenhos preto e branco enviados)
+
+### Alta resolução
+Ao abrir uma pintura, o app baixa uma versão de até **3200 px** em segundo plano (o original
+precisa ser maior que a versão normal). Dá para pintar enquanto ela carrega. As 15 últimas
+ficam guardadas. Mandalas são vetoriais, nítidas em qualquer zoom.
+
+### Cuidado: versões da divisão (`seg`)
+O progresso salvo depende da divisão em áreas. Por isso cada desenho guarda a versão usada:
+os já começados continuam na antiga, e os não começados passam para a atual (`SEG_ATUAL`) ao
+serem abertos. **Nunca altere o resultado de uma versão já publicada; crie uma nova.**
 
 ## Rodar localmente
 

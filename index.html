@@ -60,13 +60,14 @@
         <button id="zoom-mais" class="icone" title="Aumentar zoom" aria-label="Aumentar zoom">+</button>
         <button id="zoom-ajustar" class="icone" title="Ajustar à tela" aria-label="Ajustar à tela">⤢</button>
         <button id="limpar" class="icone" title="Recomeçar" aria-label="Recomeçar">🗑</button>
-        <button id="baixar" class="icone" title="Baixar PNG" aria-label="Baixar PNG">⬇</button>
+        <button id="baixar" class="icone" title="Baixar imagem" aria-label="Baixar imagem">⬇</button>
       </div>
     </header>
     <div class="area">
       <div id="visor" class="visor">
         <canvas id="tela"></canvas>
         <canvas id="sobreposicao" class="sobreposicao"></canvas>
+        <div id="carregando-hd" class="selo-hd" role="status" hidden>Carregando alta resolução…</div>
         <div id="carregando" class="carregando" hidden>Preparando o desenho…</div>
         <div id="fim" class="fim" hidden>
           <div class="fim-caixa">

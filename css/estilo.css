@@ -217,3 +217,10 @@ button { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .esqueleto .esq-img, .esqueleto .esq-linha, #outros.ocupado::before { animation: none; }
 }
+
+/* Por números: tudo é desenhado na camada do tamanho da tela */
+.modo-numeros #tela { display: none; }
+.selo-hd {
+  position: absolute; left: 50%; bottom: 12px; translate: -50% 0; pointer-events: none;
+  background: #2b2118cc; color: #fff; font-size: .8rem; padding: 6px 14px; border-radius: 999px; white-space: nowrap;
+}

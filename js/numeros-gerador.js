@@ -1,5 +1,8 @@
 // Transforma uma imagem colorida num quebra-cabeça de "colorir por números".
-// Usado pelo Web Worker do jogo e pelo script de miniaturas (ferramentas/).
+// Roda no Web Worker (numeros-worker.js).
+//
+// Pinturas e fotos usam `gerar` (analisa as cores da imagem). Mandalas usam
+// `gerarDeFormas` (as áreas vêm das próprias formas desenhadas, sem adivinhar nada).
 //
 // Etapas:
 //  1. k-means reduz a imagem a K cores (determinístico: mesma imagem → mesmas áreas)
@@ -8,11 +11,16 @@
 //  4. rotula as áreas finais e acha o melhor ponto para o número
 //     (o pixel mais distante da borda, via transformada de distância)
 
-const LARGURA_MIN = 3; // px
+// Versão da divisão em áreas. A 1 é mantida exatamente como era, porque o progresso
+// salvo depende dela: desenhos já começados continuam na 1, os outros usam a 2
+// (bordas mais limpas). Não altere o resultado de uma versão já publicada.
+export const SEG_ATUAL = 2;
+
+const LARGURA_MIN = { 1: 3, 2: 6 }; // px
 
 export const minimoPadrao = (W, H) => Math.max(12, Math.round(W * H * 0.00008));
 
-export function gerar(px, W, H, K = 16, minimo = minimoPadrao(W, H)) {
+export function gerar(px, W, H, K = 16, minimo = minimoPadrao(W, H), versao = 1) {
   const N = W * H;
 
   // --- 1. leve desfoque (só para agrupar cores; a exibição usa a imagem original)
@@ -116,7 +124,87 @@ export function gerar(px, W, H, K = 16, minimo = minimoPadrao(W, H)) {
     }
   }
 
-  // --- 4. funde áreas pequenas ou finas demais com a vizinha que mais faz fronteira.
+  // --- 4. funde áreas pequenas ou finas demais; na versão 2, também alisa as
+  // bordas com um filtro de maioria mais largo, antes e depois da fusão
+  if (versao >= 2) {
+    alisar(idx, W, H, KC, 4);
+    alisar(idx, W, H, KC, 3);
+    fundir(idx, W, H, minimo, LARGURA_MIN[2]);
+    alisar(idx, W, H, KC, 3);
+  }
+  const areas = fundir(idx, W, H, minimo, LARGURA_MIN[versao]);
+  return finalizar(idx, areas, centros, W, H);
+}
+
+// Mandalas: `px` é um mapa em que cada forma foi pintada com uma cor-código única
+// (ver `codigo`). Os pixels misturados das bordas (anti-aliasing) não têm código
+// válido e vão para a forma mais próxima, então a divisão segue o desenho exato.
+export const codigo = (forma) => Math.imul(forma + 1, 0x9e3779) & 0xffffff;
+
+export function gerarDeFormas(px, W, H, corDaForma, paleta) {
+  const N = W * H;
+  const formaDe = new Map(corDaForma.map((_, f) => [codigo(f), f]));
+  const forma = new Int32Array(N).fill(-1);
+  for (let p = 0, j = 0; p < N; p++, j += 4) {
+    const f = formaDe.get((px[j] << 16) | (px[j + 1] << 8) | px[j + 2]);
+    if (f !== undefined) forma[p] = f;
+  }
+  // espalha as formas para os pixels misturados, em ondas
+  let onda = [];
+  for (let p = 0; p < N; p++) if (forma[p] < 0) onda.push(p);
+  while (onda.length) {
+    const resto = [], novos = [];
+    for (const p of onda) {
+      const x = p % W;
+      const q = [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]
+        .find((v) => v >= 0 && v < N && forma[v] >= 0);
+      if (q === undefined) resto.push(p);
+      else novos.push(p, forma[q]);
+    }
+    if (!novos.length) throw new Error('mapa de formas ilegível');
+    for (let i = 0; i < novos.length; i += 2) forma[novos[i]] = novos[i + 1];
+    onda = resto;
+  }
+  const areas = fundir(forma, W, H, minimoPadrao(W, H), LARGURA_MIN[2]);
+  return finalizar(forma, areas, paleta, W, H, corDaForma);
+}
+
+// Filtro de maioria: cada pixel vira a cor mais comum no quadrado (2·raio+1)² ao redor.
+function alisar(idx, W, H, K, raio) {
+  const N = W * H;
+  const melhor = new Uint16Array(N), vence = idx.slice();
+  const linha = new Uint8Array(N), coluna = new Uint16Array(W);
+  for (let k = 0; k < K; k++) {
+    // soma por linha e depois por coluna, com janela deslizante
+    for (let y = 0; y < H; y++) {
+      const o = y * W;
+      let s = 0;
+      for (let x = 0; x < Math.min(raio, W); x++) if (idx[o + x] === k) s++;
+      for (let x = 0; x < W; x++) {
+        if (x + raio < W && idx[o + x + raio] === k) s++;
+        if (x - raio - 1 >= 0 && idx[o + x - raio - 1] === k) s--;
+        linha[o + x] = s;
+      }
+    }
+    coluna.fill(0);
+    for (let y = 0; y < Math.min(raio, H); y++) for (let x = 0; x < W; x++) coluna[x] += linha[y * W + x];
+    for (let y = 0; y < H; y++) {
+      const entra = y + raio < H ? (y + raio) * W : -1;
+      const sai = y - raio - 1 >= 0 ? (y - raio - 1) * W : -1;
+      for (let x = 0; x < W; x++) {
+        if (entra >= 0) coluna[x] += linha[entra + x];
+        if (sai >= 0) coluna[x] -= linha[sai + x];
+        const p = y * W + x;
+        if (coluna[x] > melhor[p]) { melhor[p] = coluna[x]; vence[p] = k; }
+      }
+    }
+  }
+  idx.set(vence);
+}
+
+// Funde áreas pequenas ou finas demais com a vizinha que mais faz fronteira.
+function fundir(idx, W, H, minimo, larguraMin) {
+  const N = W * H;
   // "Largura" aproximada = 2 × área / perímetro; fiapos são ruins de tocar.
   let rot, total, area, primeiro;
   for (let passe = 0; passe < 10; passe++) {
@@ -129,7 +217,7 @@ export function gerar(px, W, H, K = 16, minimo = minimoPadrao(W, H)) {
     }
     const ruim = new Uint8Array(total + 1);
     for (let r = 1; r <= total; r++) {
-      ruim[r] = area[r] < minimo || (area[r] < minimo * 30 && perim[r] && (2 * area[r]) / perim[r] < LARGURA_MIN) ? 1 : 0;
+      ruim[r] = area[r] < minimo || (area[r] < minimo * 30 && perim[r] && (2 * area[r]) / perim[r] < larguraMin) ? 1 : 0;
     }
     const pequenas = new Map();
     for (let p = 0; p < N; p++) {
@@ -147,7 +235,7 @@ export function gerar(px, W, H, K = 16, minimo = minimoPadrao(W, H)) {
       }
     }
     if (!pequenas.size) break;
-    const novaCor = new Int16Array(total + 1).fill(-1);
+    const novaCor = new Int32Array(total + 1).fill(-1);
     for (const [r, m] of pequenas) {
       let melhor = -1, mc = 0;
       for (const [c, n] of m) if (n > mc) { mc = n; melhor = c; }
@@ -158,38 +246,33 @@ export function gerar(px, W, H, K = 16, minimo = minimoPadrao(W, H)) {
       if (c >= 0) idx[p] = c;
     }
   }
-  ({ rot, total, area, primeiro } = rotular(idx, W, H));
+  ({ rot, total, primeiro } = rotular(idx, W, H));
+  return { rot, total, primeiro };
+}
+
+// Numera as cores, calcula caixas e acha o lugar de cada número.
+// `corDe` traduz o valor de idx para a posição em `centros` (só nas mandalas).
+function finalizar(idx, { rot, total, primeiro }, centros, W, H, corDe = null) {
+  const N = W * H;
+  const corEm = (p) => (corDe ? corDe[idx[p]] : idx[p]);
 
   // --- 5. numera as cores usadas, da mais escura para a mais clara
-  const usadas = [...new Set(Array.from({ length: total }, (_, r) => idx[primeiro[r + 1]]))];
+  const usadas = [...new Set(Array.from({ length: total }, (_, r) => corEm(primeiro[r + 1])))];
   const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
   usadas.sort((a, b) => lum(centros[a]) - lum(centros[b]));
-  const novoIndice = new Int16Array(KC).fill(-1);
+  const novoIndice = new Int16Array(centros.length).fill(-1);
   usadas.forEach((c, n) => (novoIndice[c] = n));
   const paleta = usadas.map((c) => centros[c].map(Math.round));
 
   const corDaRegiao = new Uint8Array(total + 1);
-  const caixas = new Int32Array((total + 1) * 4);
-  for (let r = 1; r <= total; r++) {
-    caixas[r * 4] = W; caixas[r * 4 + 1] = H; caixas[r * 4 + 2] = 0; caixas[r * 4 + 3] = 0;
-  }
-  for (let p = 0; p < N; p++) {
-    const r = rot[p], x = p % W, y = (p - x) / W, k = r * 4;
-    corDaRegiao[r] = novoIndice[idx[p]];
-    if (x < caixas[k]) caixas[k] = x;
-    if (y < caixas[k + 1]) caixas[k + 1] = y;
-    if (x > caixas[k + 2]) caixas[k + 2] = x;
-    if (y > caixas[k + 3]) caixas[k + 3] = y;
-  }
+  for (let p = 0; p < N; p++) corDaRegiao[rot[p]] = novoIndice[corEm(p)];
 
-  // --- 6. bordas (linhas) e transformada de distância para posicionar os números
-  const borda = new Uint8Array(N);
+  // --- 6. transformada de distância para posicionar os números
   const d = new Uint16Array(N);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = y * W + x, r = rot[p];
       const ehBorda = (x < W - 1 && rot[p + 1] !== r) || (y < H - 1 && rot[p + W] !== r);
-      if (ehBorda) borda[p] = 1;
       const limite = ehBorda || x === 0 || y === 0 || x === W - 1 || y === H - 1 ||
         rot[p - 1] !== r || rot[p - W] !== r;
       d[p] = limite ? 0 : 65535;
@@ -216,7 +299,7 @@ export function gerar(px, W, H, K = 16, minimo = minimoPadrao(W, H)) {
     }
   }
 
-  return { rot, total, corDaRegiao, caixas, rotulos, borda, paleta };
+  return { rot, total, corDaRegiao, rotulos, paleta };
 }
 
 // Componentes conexos (4-vizinhança) de pixels com o mesmo índice de cor.
