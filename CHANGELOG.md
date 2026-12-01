@@ -7,6 +7,11 @@ Números no formato `MAIOR.MENOR.CORREÇÃO`:
 
 **Em qualquer uma delas, favoritos e o progresso deles são sempre mantidos.**
 
+## 1.1.0 - 01/12/2026
+
+- Aviso de que favoritos, pinturas e progresso ficam salvos só no navegador, e como guardar
+  uma pintura. Aparece na galeria até tocar em "Entendi" e sempre na aba Favoritos.
+
 ## 1.0.0 - 01/12/2026
 
 Primeira versão estável.

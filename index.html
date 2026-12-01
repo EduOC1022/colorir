@@ -29,6 +29,17 @@
       <button id="aba-pintar" role="tab" aria-pressed="true">Para pintar</button>
       <button id="aba-favoritos" role="tab" aria-pressed="false">⭐ Favoritos <span id="conta-favoritos"></span></button>
     </nav>
+    <aside id="aviso-dados" class="aviso-dados" aria-labelledby="aviso-dados-titulo" hidden>
+      <div>
+        <strong id="aviso-dados-titulo">💾 Seus desenhos ficam salvos só neste navegador</strong>
+        <p>Favoritos, pinturas e progresso não aparecem em outros aparelhos ou navegadores.
+          Eles <b>se perdem se você limpar os dados do site</b>, e desinstalar o app também pode apagá-los.</p>
+        <p>Para guardar uma pintura, abra o desenho e toque em ⬇ para baixar a imagem
+          (ela não guarda o progresso para continuar pintando). Pinturas prontas fora dos
+          favoritos saem da lista quando você pede mais desenhos.</p>
+      </div>
+      <button id="aviso-dados-ok" class="botao">Entendi</button>
+    </aside>
     <main id="galeria" class="galeria"></main>
     <div id="barra-lote" class="barra-lote">
       <button id="outros" class="botao" aria-live="polite">✨ Mais desenhos</button>

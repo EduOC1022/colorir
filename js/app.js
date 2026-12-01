@@ -83,6 +83,19 @@ async function iniciar() {
 $('aba-pintar').onclick = () => trocarAba('pintar');
 $('aba-favoritos').onclick = () => trocarAba('favoritos');
 
+// Aviso de que tudo fica só neste navegador: na galeria, até tocar em "Entendi";
+// na aba Favoritos, sempre (sem o botão).
+const AVISO_LIDO = 'colorir:avisoDadosLido';
+function mostrarAvisoDados() {
+  const lido = localStorage.getItem(AVISO_LIDO) === '1';
+  $('aviso-dados').hidden = lido && aba !== 'favoritos';
+  $('aviso-dados-ok').hidden = lido;
+}
+$('aviso-dados-ok').onclick = () => {
+  localStorage.setItem(AVISO_LIDO, '1');
+  mostrarAvisoDados();
+};
+
 function trocarAba(a) {
   aba = a;
   $('aba-pintar').setAttribute('aria-pressed', a === 'pintar');
@@ -91,6 +104,7 @@ function trocarAba(a) {
 }
 
 async function montarGaleria() {
+  mostrarAvisoDados();
   const [recs, conta, pode] = await Promise.all([
     aba === 'pintar' ? acervo.lista() : acervo.favoritos(),
     acervo.contagem(),
