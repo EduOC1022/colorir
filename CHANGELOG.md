@@ -1,0 +1,24 @@
+# Histórico de versões
+
+Números no formato `MAIOR.MENOR.CORREÇÃO`:
+- **CORREÇÃO** (1.0.1): conserto, sem novidade.
+- **MENOR** (1.1.0): novidade.
+- **MAIOR** (2.0.0): mudança grande no app.
+
+**Em qualquer uma delas, favoritos e o progresso deles são sempre mantidos.**
+
+## 1.0.0 - 01/12/2026
+
+Primeira versão estável.
+
+- Favoritos protegidos: nenhuma atualização pode apagá-los. O banco recusa apagar favoritos.
+- Se o progresso salvo não servir para um desenho, ele não é aberto, e nada é sobrescrito.
+- Mandalas geradas antigas que estiverem nos favoritos continuam abrindo com o progresso.
+- A versão aparece no rodapé.
+- Histórico de versões e verificação obrigatória antes de publicar.
+
+## Antes da 1.0.0
+
+Versões de teste, identificadas no `sw.js` como v1 a v9: colorir por números, pinturas
+famosas, favoritos, app instalável, linhas vetoriais, alta resolução, mandalas da Peaksel e
+prévia antes de baixar.

@@ -54,7 +54,7 @@ público ou com licença que permita publicar e adaptar.
 - Tudo fica no navegador (IndexedDB), incluindo as imagens baixadas.
 - `manifest.webmanifest` + ícones: dá para instalar (botão "Instalar app" ou menu do navegador).
 - `sw.js` (service worker): o app abre offline.
-- **Ao publicar uma mudança, aumente `VERSAO` em `sw.js`**: o app mostra "Nova versão disponível".
+- A cada versão nova, o app mostra "Nova versão disponível" (ver "Versões e publicação").
 
 ## Por dentro
 
@@ -84,7 +84,7 @@ ficam guardadas. Mandalas são vetoriais, nítidas em qualquer zoom.
 ### Como as mandalas foram geradas
 `mandalas-extrair.py` lê as formas vetoriais do PDF (descomprimido com o Ghostscript) e
 `mandalas-colorir.mjs` agrupa as áreas pela simetria, escolhe as cores e grava os SVGs.
-**Não gere de novo as mandalas já publicadas:** a ordem das áreas mudaria e estragaria o
+**Não gere de novo as mandalas já publicadas** (a verificação impede): a ordem das áreas mudaria e estragaria o
 progresso salvo. Para novas versões, use outros nomes de arquivo.
 
 ### Cuidado: versões da divisão (`seg`)
@@ -99,6 +99,33 @@ python3 -m http.server 8000
 ```
 
 Depois abra http://localhost:8000.
+
+## Versões e publicação
+
+### Regra principal
+**Nenhuma atualização pode apagar, trocar ou fazer perder o progresso dos favoritos.**
+- `js/bd.js` recusa apagar favoritos e não tem função para limpar tudo.
+- Mudança nos dados de quem já usa o app: acrescente um item em `MIGRACOES` (`js/acervo.js`).
+  Nunca edite nem remova um item já publicado.
+- Formato que deixou de ser usado: guarde em `js/legado/` o código que o abre.
+- Não altere mandalas, divisões em áreas ou arquivos de `js/legado/` já publicados. Crie novos.
+
+### Como publicar
+1. Escolha o número (regras no [CHANGELOG.md](CHANGELOG.md)) e atualize `js/versao.js`,
+   `sw.js` e o topo do `CHANGELOG.md`.
+2. Rode a verificação. Se ela reclamar, **não publique**:
+   ```bash
+   node --no-warnings ferramentas/verificar.mjs
+   ```
+   Se criou mandalas ou outra versão da divisão em áreas, registre antes com `--congelar`.
+3. Teste a atualização a partir da versão publicada, com favoritos (novos, começados e prontos).
+4. Faça o commit, crie a tag (ex.: `v1.0.1`) e envie os dois:
+   ```bash
+   git push --follow-tags
+   ```
+   As tags permitem ver ou recuperar qualquer versão. Para voltar atrás, publique o código
+   antigo **com um número novo**, sem remover migrações nem proteções, e só depois de
+   confirmar que ele abre os dados atuais.
 
 ## Publicar (GitHub Pages)
 

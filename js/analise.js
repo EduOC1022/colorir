@@ -24,6 +24,12 @@ export async function analisar(rec) {
     return { W, H, base: null, arte: formas, ...(await noWorker({ px, W, H, areas: noMapa, paleta })) };
   }
 
+  // mandala gerada por versões antigas (favorita): usa o código congelado
+  if (rec.origem === 'mandala' && rec.seg === 2) {
+    const { analisarMandalaAntiga } = await import('./legado/analise.js');
+    return analisarMandalaAntiga(rec.semente);
+  }
+
   const img = new Image();
   img.decoding = 'async';
   img.src = URL.createObjectURL(rec.imagem);

@@ -1,5 +1,6 @@
 import { Pintura } from './pintura.js';
 import { Numeros } from './numeros.js';
+import { VERSAO } from './versao.js';
 import { CREDITO } from './mandala.js';
 import { SEG_ATUAL } from './numeros-gerador.js';
 import { Acervo, LIMITE_GUARDADOS, LIMITE_FAVORITOS } from './acervo.js';
@@ -290,6 +291,16 @@ function mostrarGaleria() {
   montarGaleria();
 }
 
+// Se o progresso salvo não servir na divisão atual, não abre: abrir em branco faria a
+// próxima pintura sobrescrever o progresso. Assim nada se perde.
+function restaurar(m, rec) {
+  if (!rec.estado || m.importarEstado(rec.estado)) return;
+  throw Object.assign(
+    new Error('Não abri este desenho para proteger seu progresso. Nada foi apagado.'),
+    { protegido: true },
+  );
+}
+
 async function abrir(rec) {
   if (atual && atual.id === rec.id) return;
   salvarAgora();
@@ -320,12 +331,12 @@ async function abrir(rec) {
       Object.assign(rec, { seg: SEG_ATUAL, contorno });
       esquecerUrl(rec, 'contorno');
     }
-    if (rec.estado) motor().importarEstado(rec.estado);
+    restaurar(motor(), rec);
     pronto = true;
   } catch (err) {
     console.error(err);
     if (atual !== rec) return;
-    aviso('Não consegui abrir esse desenho.');
+    aviso(err.protegido ? err.message : 'Não consegui abrir esse desenho.');
     location.hash = '';
     return;
   } finally {
@@ -615,7 +626,7 @@ function baixarDesenho(rec) {
     if (rec.modo === 'numeros') {
       const m = new Numeros(null);
       await m.carregar(rec);
-      if (rec.estado) m.importarEstado(rec.estado);
+      restaurar(m, rec);
       const hd = await acervo.imagemHD(rec.id).catch(() => null);
       if (hd) await m.usarHD(hd);
       return m.exportar();
@@ -623,7 +634,7 @@ function baixarDesenho(rec) {
     const c = document.createElement('canvas');
     const m = new Pintura(c);
     await m.carregar(fonteDe(rec));
-    if (rec.estado) m.importarEstado(rec.estado);
+    restaurar(m, rec);
     return emPNG(c);
   });
 }
@@ -833,6 +844,8 @@ function soltar(e) {
 visor.addEventListener('pointerup', soltar);
 visor.addEventListener('pointercancel', soltar);
 visor.addEventListener('contextmenu', (e) => e.preventDefault());
+
+$('versao').textContent = `Versão ${VERSAO}`;
 
 // os links do crédito não devem pintar nem arrastar o desenho
 $('credito').addEventListener('pointerdown', (e) => e.stopPropagation());

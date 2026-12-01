@@ -3,8 +3,10 @@
 // - "casca" do app (HTML, CSS, JS, ícones, catálogos) é pré-baixada e servida do cache.
 // - os desenhos (pinturas e mandalas) ficam no IndexedDB, não passam por aqui.
 //
-// Ao publicar uma mudança no app, aumente VERSAO para os usuários receberem a atualização.
-const VERSAO = 'v9';
+// Cada publicação precisa de uma VERSAO nova, igual à de js/versao.js e do CHANGELOG.md
+// (confira com ferramentas/verificar.mjs). É isso que faz o app se atualizar.
+// Atualizar só troca os arquivos do app: os desenhos e favoritos não são tocados aqui.
+const VERSAO = '1.0.0';
 const CASCA = `colorir-casca-${VERSAO}`;
 
 const ARQUIVOS = [
@@ -23,6 +25,12 @@ const ARQUIVOS = [
   'js/numeros-gerador.js',
   'js/numeros-worker.js',
   'js/pintura.js',
+  'js/versao.js',
+  'js/legado/analise.js',
+  'js/legado/contornos.js',
+  'js/legado/mandala.js',
+  'js/legado/numeros-gerador.js',
+  'js/legado/numeros-worker.js',
   'pinturas/pinturas.json',
   'icones/icone.svg',
   'icones/icone-192.png',

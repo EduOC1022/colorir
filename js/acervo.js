@@ -19,12 +19,20 @@ export const MANDALAS_POR_LOTE = LOTE - PINTURAS_POR_LOTE;
 export const LIMITE_GUARDADOS = 100;
 export const LIMITE_FAVORITOS = 30;
 const LIMITE_HD = 15; // quantas pinturas em alta resolução ficam guardadas (as últimas abertas)
-const ESQUEMA = 2; // ao mudar, o acervo antigo do usuário é apagado (reset)
+
+// Mudanças nos dados de quem já usa o app. Cada uma roda uma vez, em ordem.
+// - Para mudar os dados, acrescente um item no fim (nunca edite nem remova um publicado).
+// - Favoritos NUNCA podem ser apagados, trocados ou perder progresso numa atualização.
+//   Se um formato deixar de ser usado, guarde em js/legado/ o código que o abre.
+const MIGRACOES = [
+  { para: 3, fazer: (acervo) => acervo._trocarMandalasAntigas() },
+];
+const ESQUEMA = MIGRACOES.at(-1).para;
 
 const pintado = (r) => r.pct >= 100;
 const ativo = (r) => r.status !== 'erro';
 // sai da lista ao pedir mais desenhos
-const descartavel = (r) => (pintado(r) && !r.favorito) || !ativo(r);
+const descartavel = (r) => !r.favorito && (pintado(r) || !ativo(r));
 
 // "Impressão digital" do desenho: a mesma pintura, mandala ou imagem
 // (pelo SHA-256 do conteúdo) contam como o mesmo desenho.
@@ -52,12 +60,9 @@ export class Acervo {
   }
 
   async iniciar() {
-    if ((await bd.meta('esquema', 0)) !== ESQUEMA) {
-      await bd.limpar();
-      await bd.definirMeta('esquema', ESQUEMA);
-    }
-    await this._trocarMandalasAntigas();
+    await this._migrar();
     let todos = await bd.todos();
+    if (todos.some((r) => r.favorito)) navigator.storage?.persist?.();
     if (!todos.length) {
       await this.outros();
       todos = await bd.todos();
@@ -66,10 +71,23 @@ export class Acervo {
     for (const r of todos.sort((a, b) => a.criado - b.criado)) if (r.status === 'gerando') this._enfileirar(r.id);
   }
 
-  // As mandalas geradas pelo app (versões antigas) foram substituídas pelas do livro:
-  // apaga todas e põe novas no lugar das que ainda não tinham sido pintadas.
+  async _migrar() {
+    const atual = await bd.meta('esquema', 0);
+    if (atual >= ESQUEMA) return; // em dia (ou dados de uma versão mais nova: não mexe)
+    if ((await bd.todos()).length) {
+      for (const m of MIGRACOES) {
+        if (m.para <= atual) continue;
+        await m.fazer(this);
+        await bd.definirMeta('esquema', m.para);
+      }
+    }
+    await bd.definirMeta('esquema', ESQUEMA);
+  }
+
+  // As mandalas geradas pelo app foram substituídas pelas do livro: tira as que não são
+  // favoritas e põe novas no lugar das não pintadas. As favoritas ficam (ver js/legado/).
   async _trocarMandalasAntigas() {
-    const antigas = (await bd.todos()).filter((r) => r.origem === 'mandala');
+    const antigas = (await bd.todos()).filter((r) => r.origem === 'mandala' && !r.favorito);
     if (!antigas.length) return;
     for (const r of antigas) await bd.apagar(r.id);
     const { guardados } = await this.contagem();
@@ -152,7 +170,7 @@ export class Acervo {
     }
     const base = Date.now();
     for (const [i, rec] of novos.entries()) {
-      await bd.salvar(Object.assign(rec, { modo: 'numeros', status: 'gerando', favorito: false, pct: 0, criado: base + i }));
+      await bd.criar(Object.assign(rec, { modo: 'numeros', status: 'gerando', favorito: false, pct: 0, criado: base + i }));
     }
     this.lote = { total: novos.length, feitos: 0 };
     novos.forEach((r) => this._enfileirar(r.id));
@@ -274,7 +292,7 @@ export class Acervo {
       status: 'pronto', favorito: false, pct: 0, criado: Date.now(),
     };
     if (modo === 'numeros') rec.contorno = await gerarContorno(rec).catch(() => null);
-    await bd.salvar(rec);
+    await bd.criar(rec);
     return rec;
   }
 
