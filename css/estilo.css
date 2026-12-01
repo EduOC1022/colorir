@@ -258,3 +258,11 @@ button { font: inherit; color: inherit; }
 @media (max-width: 600px) {
   .aviso-dados { flex-direction: column; align-items: stretch; gap: 10px; }
 }
+
+/* Nomes longos e sem espaços (ex.: arquivo do celular) não saem do lugar */
+.cartao { min-width: 0; }
+.cartao .nome {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.lista-favoritos span, .aviso { overflow-wrap: anywhere; }

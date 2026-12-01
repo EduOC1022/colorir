@@ -156,6 +156,7 @@ function cartao(rec) {
   const src = miniaturaDe(rec);
   if (src) a.querySelector('img').src = src;
   a.querySelector('.nome').textContent = rec.titulo;
+  a.title = rec.titulo; // nome completo, se ele aparecer cortado
   if (rec.origem === 'livro') {
     const fonte = document.createElement('small');
     fonte.className = 'fonte';
